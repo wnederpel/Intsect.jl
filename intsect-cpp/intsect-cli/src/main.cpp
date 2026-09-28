@@ -6,6 +6,7 @@
 #include "intsect/game_string.hpp"
 #include "intsect/move_generation.hpp"
 #include "intsect/perft.hpp"
+#include "intsect/search.hpp"
 #include "intsect/types.hpp"
 #include "intsect/version.hpp"
 
@@ -13,15 +14,13 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
 
 using intsect::Action;
 using intsect::Board;
-using intsect::Bug;
-using intsect::Color;
-using intsect::ROW_SIZE;
 using intsect::Variant;
 
 // ---- Engine state ----
@@ -151,6 +150,13 @@ void cmd_perft(EngineState& state, int depth) {
     std::cout << "ok\n";
 }
 
+void cmd_bestmove(EngineState& state, float time_limit_s) {
+    Action action = get_best_action(state.board.value(), time_limit_s);
+    std::string action_string = intsect::move_string_from_action(state.board.value(), action);
+    std::cout << "Best move = " << action_string << "\n";
+    std::cout << "ok\n";
+}
+
 void cmd_undo(EngineState& state, int count) {
     if (!state.has_game()) {
         std::cout << "err No game in progress. Use newgame first.\n";
@@ -192,83 +198,144 @@ bool require_game(const EngineState& state) {
     return true;
 }
 
+[[nodiscard]] std::string trim_copy(std::string s) {
+    const std::string_view whitespace = " \t\n\r";
+    const size_t first = s.find_first_not_of(whitespace);
+    if (first == std::string::npos) {
+        return "";
+    }
+    const size_t last = s.find_last_not_of(whitespace);
+    return s.substr(first, last - first + 1u);
+}
+
+// Returns false if command requests program termination.
+bool execute_command_line(EngineState& state, const std::string& raw_line) {
+    std::string line = raw_line;
+    // Strip trailing carriage return (Windows line endings).
+    if (!line.empty() && line.back() == '\r')
+        line.pop_back();
+    if (line.empty())
+        return true;
+
+    std::istringstream iss(line);
+    std::string cmd;
+    iss >> cmd;
+
+    std::string rest;
+    std::getline(iss >> std::ws, rest);
+
+    if (cmd == "info") {
+        cmd_info();
+    } else if (cmd == "newgame") {
+        cmd_newgame(state, rest);
+    } else if (cmd == "play") {
+        cmd_play(state, rest);
+    } else if (cmd == "pass") {
+        // "pass" is shorthand for "play pass".
+        cmd_play(state, "pass");
+    } else if (cmd == "validmoves") {
+        if (require_game(state)) {
+            cmd_validmoves(state);
+        }
+    } else if (cmd == "perft") {
+        if (require_game(state)) {
+            int count = 4;
+            if (!rest.empty()) {
+                // Parse the depth parameter from the command arguments.
+                // n_iss creates a new stream from rest to extract the depth value.
+                std::istringstream n_iss(rest);
+                if (!(n_iss >> count) || count < 1)
+                    count = 1;
+            }
+            cmd_perft(state, count);
+        }
+    } else if (cmd == "bestmove") {
+        if (require_game(state)) {
+            float time_limit_s = 1.0F;
+            if (!rest.empty()) {
+                std::istringstream n_iss(rest);
+                if (!(n_iss >> time_limit_s) || time_limit_s <= 0.0F)
+                    time_limit_s = 1.0F;
+            }
+            cmd_bestmove(state, time_limit_s);
+        }
+    } else if (cmd == "undo") {
+        int count = 1;
+        if (!rest.empty()) {
+            std::istringstream n_iss(rest);
+            if (!(n_iss >> count) || count < 1)
+                count = 1;
+        }
+        cmd_undo(state, count);
+    } else if (cmd == "options") {
+        // No configurable options yet.
+        std::cout << "ok\n";
+    } else if (cmd == "show") {
+        if (require_game(state)) {
+            show_board(state);
+            std::cout << "ok\n";
+        }
+    } else if (cmd == "quit" || cmd == "exit") {
+        return false;
+    } else {
+        std::cout << "err Invalid command: " << cmd
+                  << ". Valid: info newgame play pass validmoves bestmove undo "
+                     "options show quit\n";
+        std::cout << "ok\n";
+    }
+
+    return true;
+}
+
+// Returns false if a command in the list requests program termination.
+bool execute_command_list(EngineState& state, const std::string& input) {
+    const std::string trimmed_input = trim_copy(input);
+    if (trimmed_input.empty()) {
+        return true;
+    }
+
+    std::istringstream cmd_stream(trimmed_input);
+    std::string cmd_line;
+    while (std::getline(cmd_stream, cmd_line, ',')) {
+        const std::string trimmed = trim_copy(cmd_line);
+        if (trimmed.empty()) {
+            continue;
+        }
+        std::cout << trimmed << "\n";
+        if (!execute_command_line(state, trimmed)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     EngineState state; // no active game until newgame is called
 
     // UHP: print info automatically on startup so the viewer knows the engine
     // is ready.
     cmd_info();
 
+    if (argc > 1) {
+        std::string joined_commands;
+        for (int i = 1; i < argc; ++i) {
+            if (!joined_commands.empty()) {
+                joined_commands.push_back(' ');
+            }
+            joined_commands += argv[i];
+        }
+
+        execute_command_list(state, joined_commands);
+        return 0;
+    }
+
     std::string line;
     while (std::getline(std::cin, line)) {
-        // Strip trailing carriage return (Windows line endings).
-        if (!line.empty() && line.back() == '\r')
-            line.pop_back();
-        if (line.empty())
-            continue;
-
-        std::istringstream iss(line);
-        std::string cmd;
-        iss >> cmd;
-
-        std::string rest;
-        std::getline(iss >> std::ws, rest);
-
-        if (cmd == "info") {
-            cmd_info();
-        } else if (cmd == "newgame") {
-            cmd_newgame(state, rest);
-        } else if (cmd == "play") {
-            cmd_play(state, rest);
-        } else if (cmd == "pass") {
-            // "pass" is shorthand for "play pass".
-            cmd_play(state, "pass");
-        } else if (cmd == "validmoves") {
-            if (require_game(state)) {
-                cmd_validmoves(state);
-            }
-        } else if (cmd == "perft") {
-            if (require_game(state)) {
-                int count = 4;
-                if (!rest.empty()) {
-                    // Parse the depth parameter from the command arguments.
-                    // n_iss creates a new stream from rest to extract the depth value.
-                    std::istringstream n_iss(rest);
-                    if (!(n_iss >> count) || count < 1)
-                        count = 1;
-                }
-                cmd_perft(state, count);
-            }
-        } else if (cmd == "bestmove") {
-            if (require_game(state)) {
-                std::cout << "err bestmove not yet implemented\n";
-                std::cout << "ok\n";
-            }
-        } else if (cmd == "undo") {
-            int count = 1;
-            if (!rest.empty()) {
-                std::istringstream n_iss(rest);
-                if (!(n_iss >> count) || count < 1)
-                    count = 1;
-            }
-            cmd_undo(state, count);
-        } else if (cmd == "options") {
-            // No configurable options yet.
-            std::cout << "ok\n";
-        } else if (cmd == "show") {
-            if (require_game(state)) {
-                show_board(state);
-                std::cout << "ok\n";
-            }
-        } else if (cmd == "quit" || cmd == "exit") {
+        if (!execute_command_list(state, line)) {
             break;
-        } else {
-            std::cout << "err Invalid command: " << cmd
-                      << ". Valid: info newgame play pass validmoves bestmove undo "
-                         "options show quit\n";
-            std::cout << "ok\n";
         }
     }
 

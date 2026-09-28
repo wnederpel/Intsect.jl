@@ -5,6 +5,7 @@
 #include "intsect/move_generation.hpp"
 
 #include <chrono>
+#include <cstddef>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -35,13 +36,13 @@ size_t perft_impl(Board& board, int depth, PerftContext& context) {
 
     auto& action_buffer = context.action_buffers[static_cast<size_t>(depth)];
     get_valid_actions_into(board, action_buffer);
-    const int action_count = board.action_index;
+    const size_t action_count = board.action_index;
 
     if (depth == 1)
         return static_cast<size_t>(action_count);
 
     size_t total = 0;
-    for (int i = 0; i < action_count; ++i) {
+    for (size_t i = 0; i < action_count; ++i) {
         const Action& action = action_buffer[static_cast<size_t>(i)];
         bool s = board.do_action(action);
         total += perft_impl(board, depth - 1, context);

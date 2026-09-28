@@ -162,7 +162,7 @@ struct Board {
     std::array<PinnedStoreEntry, PINNED_STORE_SIZE> pinned_store{};
     MoveGenWorkspaces workspaces{};
 
-    int action_index = 0; // Next position in the zero-based action buffer
+    size_t action_index = 0; // Next position in the zero-based action buffer
 
     Variant variant = Variant::MLP;
 
@@ -270,7 +270,7 @@ struct Board {
         return true;
     }
 
-    [[nodiscard]] bool undo() {
+    bool undo() {
         if (ply == 1)
             return false;
 
