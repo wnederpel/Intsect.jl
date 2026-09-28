@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cctype>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -282,8 +283,8 @@ oracle_valid_moves(const std::string& oracle_path, const std::string& game_strin
     std::array<Action, intsect::VALID_BUFFER_SIZE> cpp_buffer{};
     intsect::get_valid_actions_into(board, cpp_buffer);
     std::set<Action, ActionLess> cpp_actions;
-    for (int i = 0; i < board.action_index; ++i)
-        cpp_actions.insert(cpp_buffer[static_cast<size_t>(i)]);
+    for (size_t i = 0; i < board.action_index; ++i)
+        cpp_actions.insert(cpp_buffer[i]);
 
     for (const auto& a : oracle_actions) {
         if (!cpp_actions.contains(a))
