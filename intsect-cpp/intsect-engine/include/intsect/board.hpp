@@ -15,18 +15,18 @@ namespace intsect {
 inline constexpr int HISTORY_BUFFER_SIZE = 600;
 inline constexpr int MAX_UNDERWORLD_DEPTH =
     4; // max pieces that can be under a single tile (2B+M+L)
-inline constexpr size_t MOVE_STORE_SIZE = 4096;
-inline constexpr size_t PINNED_STORE_SIZE = 4096;
-inline constexpr size_t MOVE_STORE_MASK = MOVE_STORE_SIZE - 1;
-inline constexpr size_t PINNED_STORE_MASK = PINNED_STORE_SIZE - 1;
+inline constexpr usize MOVE_STORE_SIZE = 4096;
+inline constexpr usize PINNED_STORE_SIZE = 4096;
+inline constexpr usize MOVE_STORE_MASK = MOVE_STORE_SIZE - 1;
+inline constexpr usize PINNED_STORE_MASK = PINNED_STORE_SIZE - 1;
 
 struct MoveStoreEntry {
-    uint64_t location_hash = 0;
+    u64 location_hash = 0;
     HexSet ant_reachable_hs{};
 };
 
 struct PinnedStoreEntry {
-    uint64_t location_hash = 0;
+    u64 location_hash = 0;
     HexSet pinned_pieces_hs{};
 };
 
@@ -48,7 +48,7 @@ struct MoveGenWorkspaces {
 
 namespace detail {
 
-inline constexpr uint64_t split_mix64(uint64_t x) noexcept {
+inline constexpr u64 split_mix64(u64 x) noexcept {
     x += 0x9e3779b97f4a7c15ull;
     x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ull;
     x = (x ^ (x >> 27)) * 0x94d049bb133111ebull;
@@ -56,21 +56,21 @@ inline constexpr uint64_t split_mix64(uint64_t x) noexcept {
 }
 
 inline constexpr bool variant_has_mosquito(Variant variant) noexcept {
-    return (static_cast<uint8_t>(variant) & static_cast<uint8_t>(Variant::M)) != 0u;
+    return (static_cast<u8>(variant) & static_cast<u8>(Variant::M)) != 0u;
 }
 
 inline constexpr bool variant_has_ladybug(Variant variant) noexcept {
-    return (static_cast<uint8_t>(variant) & static_cast<uint8_t>(Variant::L)) != 0u;
+    return (static_cast<u8>(variant) & static_cast<u8>(Variant::L)) != 0u;
 }
 
 inline constexpr bool variant_has_pillbug(Variant variant) noexcept {
-    return (static_cast<uint8_t>(variant) & static_cast<uint8_t>(Variant::P)) != 0u;
+    return (static_cast<u8>(variant) & static_cast<u8>(Variant::P)) != 0u;
 }
 
-inline constexpr bool is_valid_shifted_tile(uint8_t shifted_tile) noexcept {
-    const uint8_t tile = static_cast<uint8_t>(shifted_tile << INDEX_SHIFT);
+inline constexpr bool is_valid_shifted_tile(u8 shifted_tile) noexcept {
+    const u8 tile = static_cast<u8>(shifted_tile << INDEX_SHIFT);
     const Bug bug = get_tile_bug(tile);
-    const uint8_t bug_no = get_tile_bug_num(tile);
+    const u8 bug_no = get_tile_bug_num(tile);
 
     if (bug == Bug::QUEEN || bug == Bug::LADYBUG || bug == Bug::MOSQUITO || bug == Bug::PILLBUG)
         return bug_no == 0u;
@@ -81,50 +81,50 @@ inline constexpr bool is_valid_shifted_tile(uint8_t shifted_tile) noexcept {
     return false;
 }
 
-inline constexpr uint64_t piece_hash_value(uint8_t tile_without_height, int loc,
+inline constexpr u64 piece_hash_value(u8 tile_without_height, int loc,
                                            int underworld_height) noexcept {
     // Julia indexes HASH_VALUES with [tile>>2 + height*36 + loc*36*7].
-    const uint8_t shifted_tile = static_cast<uint8_t>(tile_without_height >> INDEX_SHIFT);
+    const u8 shifted_tile = static_cast<u8>(tile_without_height >> INDEX_SHIFT);
     const int safe_height = std::clamp(underworld_height, 0, 6);
-    const uint64_t seed = static_cast<uint64_t>(shifted_tile) +
-                          static_cast<uint64_t>(safe_height) * 36ull +
-                          static_cast<uint64_t>(loc) * 36ull * 7ull;
+    const u64 seed = static_cast<u64>(shifted_tile) +
+                          static_cast<u64>(safe_height) * 36ull +
+                          static_cast<u64>(loc) * 36ull * 7ull;
     return split_mix64(seed);
 }
 
-inline constexpr uint64_t location_hash_value(int loc) noexcept {
-    return split_mix64(0x123456789abcdef0ull ^ static_cast<uint64_t>(loc));
+inline constexpr u64 location_hash_value(int loc) noexcept {
+    return split_mix64(0x123456789abcdef0ull ^ static_cast<u64>(loc));
 }
 
-inline constexpr uint64_t color_hash_value() noexcept {
+inline constexpr u64 color_hash_value() noexcept {
     return split_mix64(0xf00dcafe12345678ull);
 }
 
-inline constexpr uint64_t just_moved_hash_value(int loc) noexcept {
-    return split_mix64(0x55aa00ff11223344ull ^ static_cast<uint64_t>(loc));
+inline constexpr u64 just_moved_hash_value(int loc) noexcept {
+    return split_mix64(0x55aa00ff11223344ull ^ static_cast<u64>(loc));
 }
 
 } // namespace detail
 
 struct Board {
-    std::array<uint8_t, GRID_SIZE> tiles{};
+    std::array<u8, GRID_SIZE> tiles{};
     std::array<int, 36> tile_locs{};
 
     int just_moved_loc = INVALID_LOC;
     Color current_color = Color::White;
     std::array<bool, 2> queen_placed{false, false};
-    uint16_t ply = 1;
+    u16 ply = 1;
     int turn = 1;
     bool gameover = false;
     Color victor = Color::None;
 
     std::array<Action, HISTORY_BUFFER_SIZE> history{};
-    std::array<uint64_t, HISTORY_BUFFER_SIZE> hash_history{};
+    std::array<u64, HISTORY_BUFFER_SIZE> hash_history{};
 
-    std::array<std::array<uint8_t, MAX_UNDERWORLD_DEPTH>, GRID_SIZE> underworld{};
-    std::array<uint8_t, GRID_SIZE> underworld_sizes{};
+    std::array<std::array<u8, MAX_UNDERWORLD_DEPTH>, GRID_SIZE> underworld{};
+    std::array<u8, GRID_SIZE> underworld_sizes{};
 
-    std::array<std::array<uint8_t, BUGS_IN_PLAY>, 2> placeable_tiles{};
+    std::array<std::array<u8, BUGS_IN_PLAY>, 2> placeable_tiles{};
 
     HexSet ispinned{};
     std::array<HexSet, 2> pieces{};
@@ -132,14 +132,14 @@ struct Board {
     int queen_pos_white = NOT_PLACED;
     int queen_pos_black = NOT_PLACED;
 
-    uint64_t hash = 0;
-    uint64_t location_hash = 0;
+    u64 hash = 0;
+    u64 location_hash = 0;
 
     std::array<MoveStoreEntry, MOVE_STORE_SIZE> move_store{};
     std::array<PinnedStoreEntry, PINNED_STORE_SIZE> pinned_store{};
     MoveGenWorkspaces workspaces{};
 
-    size_t action_index = 0; // Next position in the zero-based action buffer
+    usize action_index = 0; // Next position in the zero-based action buffer
 
     Variant variant = Variant::MLP;
 
@@ -147,10 +147,10 @@ struct Board {
         tiles.fill(EMPTY_TILE);
         tile_locs.fill(NOT_PLACED);
         for (int i = 0; i < 36; ++i) {
-            if (!detail::is_valid_shifted_tile(static_cast<uint8_t>(i)))
-                tile_locs[static_cast<size_t>(i)] = INVALID_LOC;
+            if (!detail::is_valid_shifted_tile(static_cast<u8>(i)))
+                tile_locs[static_cast<usize>(i)] = INVALID_LOC;
         }
-        for (size_t i = 0; i < GRID_SIZE; i++) {
+        for (usize i = 0; i < GRID_SIZE; i++) {
             underworld[i].fill(EMPTY_TILE);
         }
 
@@ -181,29 +181,29 @@ struct Board {
         apply_variant_filter();
     }
 
-    [[nodiscard]] uint8_t get_tile_on_board(int loc) const noexcept {
-        return tiles[static_cast<size_t>(loc)];
+    [[nodiscard]] u8 get_tile_on_board(int loc) const noexcept {
+        return tiles[static_cast<usize>(loc)];
     }
 
-    void set_tile_on_board(int loc, uint8_t tile) noexcept {
-        tiles[static_cast<size_t>(loc)] = tile;
+    void set_tile_on_board(int loc, u8 tile) noexcept {
+        tiles[static_cast<usize>(loc)] = tile;
     }
 
-    [[nodiscard]] int get_loc(uint8_t tile_without_height) const noexcept {
-        return tile_locs[static_cast<size_t>(tile_without_height >> INDEX_SHIFT)];
+    [[nodiscard]] int get_loc(u8 tile_without_height) const noexcept {
+        return tile_locs[static_cast<usize>(tile_without_height >> INDEX_SHIFT)];
     }
 
-    void set_loc(uint8_t tile_without_height, int loc) noexcept {
-        tile_locs[static_cast<size_t>(tile_without_height >> INDEX_SHIFT)] = loc;
+    void set_loc(u8 tile_without_height, int loc) noexcept {
+        tile_locs[static_cast<usize>(tile_without_height >> INDEX_SHIFT)] = loc;
     }
 
-    [[nodiscard]] uint64_t full_hash() const noexcept {
-        uint64_t out = hash;
+    [[nodiscard]] u64 full_hash() const noexcept {
+        u64 out = hash;
         if (current_color == Color::Black)
             out ^= detail::color_hash_value();
 
         if (just_moved_loc >= 0) {
-            const uint8_t tile = get_tile_on_board(just_moved_loc);
+            const u8 tile = get_tile_on_board(just_moved_loc);
             if (tile != EMPTY_TILE && get_tile_color(tile) == current_color)
                 out ^= detail::just_moved_hash_value(just_moved_loc);
         }
@@ -244,7 +244,7 @@ struct Board {
         if (!applied)
             return false;
 
-        history[static_cast<size_t>(ply) - 1u] = action;
+        history[static_cast<usize>(ply) - 1u] = action;
 
         post_action_update(action);
         return true;
@@ -254,9 +254,9 @@ struct Board {
         if (ply == 1)
             return false;
 
-        const Action action = history[static_cast<size_t>(ply) - 2u];
-        history[static_cast<size_t>(ply) - 2u] = Action{};
-        hash_history[static_cast<size_t>(ply) - 2u] = 0;
+        const Action action = history[static_cast<usize>(ply) - 2u];
+        history[static_cast<usize>(ply) - 2u] = Action{};
+        hash_history[static_cast<usize>(ply) - 2u] = 0;
 
         switch (action.kind) {
         case ActionKind::Placement:
@@ -278,7 +278,7 @@ struct Board {
         // This assumes the color is already back at the color that made the change.
         inverse_post_action_hexset_and_hash_update(action);
 
-        just_moved_loc = (ply == 1) ? INVALID_LOC : history[static_cast<size_t>(ply) - 2u].to;
+        just_moved_loc = (ply == 1) ? INVALID_LOC : history[static_cast<usize>(ply) - 2u].to;
 
         // check_gameover recomputes queen_pos_white/black from restored tile locations.
         gameover = false;
@@ -292,8 +292,8 @@ struct Board {
         return loc >= 0 && loc < GRID_SIZE;
     }
 
-    [[nodiscard]] static size_t color_index(Color c) noexcept {
-        return static_cast<size_t>(static_cast<uint8_t>(c) - 1u);
+    [[nodiscard]] static usize color_index(Color c) noexcept {
+        return static_cast<usize>(static_cast<u8>(c) - 1u);
     }
 
     void apply_variant_filter() noexcept {
@@ -322,9 +322,9 @@ struct Board {
         if (get_tile_bug(action.tile) == Bug::QUEEN)
             queen_placed[color_index(current_color)] = true;
 
-        const size_t color_i = color_index(current_color);
-        const size_t bug_i =
-            static_cast<size_t>(static_cast<uint8_t>(get_tile_bug(action.tile)) - 1u);
+        const usize color_i = color_index(current_color);
+        const usize bug_i =
+            static_cast<usize>(static_cast<u8>(get_tile_bug(action.tile)) - 1u);
         placeable_tiles[color_i][bug_i] = next_bug_num(action.tile);
         return true;
     }
@@ -333,7 +333,7 @@ struct Board {
         if (!is_valid_loc(action.from) || !is_valid_loc(action.to))
             return false;
 
-        const uint8_t moving_tile = get_tile_on_board(action.from);
+        const u8 moving_tile = get_tile_on_board(action.from);
         if (moving_tile == EMPTY_TILE)
             return false;
 
@@ -347,10 +347,10 @@ struct Board {
         if (!is_valid_loc(action.from) || !is_valid_loc(action.to))
             return false;
 
-        const size_t idx_from = static_cast<size_t>(action.from);
-        const size_t idx_to = static_cast<size_t>(action.to);
-        const uint8_t burrowed_tile = get_tile_on_board(action.to);
-        uint8_t moving_tile = get_tile_on_board(action.from);
+        const usize idx_from = static_cast<usize>(action.from);
+        const usize idx_to = static_cast<usize>(action.to);
+        const u8 burrowed_tile = get_tile_on_board(action.to);
+        u8 moving_tile = get_tile_on_board(action.from);
         if (moving_tile == EMPTY_TILE)
             return false;
 
@@ -362,7 +362,7 @@ struct Board {
         if (get_tile_height(moving_tile) > 1u) {
             if (underworld_sizes[idx_from] == 0)
                 return false;
-            const uint8_t released_tile = underworld[idx_from][--underworld_sizes[idx_from]];
+            const u8 released_tile = underworld[idx_from][--underworld_sizes[idx_from]];
             underworld[idx_from][underworld_sizes[idx_from]] = EMPTY_TILE;
             set_tile_on_board(action.from, released_tile);
             set_loc(released_tile, action.from);
@@ -370,10 +370,10 @@ struct Board {
             set_tile_on_board(action.from, EMPTY_TILE);
         }
 
-        const uint8_t old_height = get_tile_height(moving_tile);
-        const uint8_t new_height =
-            static_cast<uint8_t>(std::min<size_t>(underworld_sizes[idx_to] + 1, 3u));
-        moving_tile = static_cast<uint8_t>((moving_tile - old_height) + new_height);
+        const u8 old_height = get_tile_height(moving_tile);
+        const u8 new_height =
+            static_cast<u8>(std::min<usize>(underworld_sizes[idx_to] + 1, 3u));
+        moving_tile = static_cast<u8>((moving_tile - old_height) + new_height);
 
         set_tile_on_board(action.to, moving_tile);
         set_loc(moving_tile, action.to);
@@ -393,24 +393,24 @@ struct Board {
             queen_placed[color_index(tile_color)] = false;
         }
 
-        const size_t color_i = color_index(get_tile_color(action.tile));
-        const size_t bug_i =
-            static_cast<size_t>(static_cast<uint8_t>(get_tile_bug(action.tile)) - 1u);
+        const usize color_i = color_index(get_tile_color(action.tile));
+        const usize bug_i =
+            static_cast<usize>(static_cast<u8>(get_tile_bug(action.tile)) - 1u);
         placeable_tiles[color_i][bug_i] = action.tile;
     }
 
     void undo_move(const Action& action) {
-        const uint8_t moving_tile = get_tile_on_board(action.to);
+        const u8 moving_tile = get_tile_on_board(action.to);
         set_tile_on_board(action.to, EMPTY_TILE);
         set_tile_on_board(action.from, moving_tile);
         set_loc(moving_tile, action.from);
     }
 
     void undo_climb(const Action& action) {
-        const size_t idx_from = static_cast<size_t>(action.from);
-        const size_t idx_to = static_cast<size_t>(action.to);
-        const uint8_t burrowed_tile = get_tile_on_board(action.from);
-        uint8_t moving_tile = get_tile_on_board(action.to);
+        const usize idx_from = static_cast<usize>(action.from);
+        const usize idx_to = static_cast<usize>(action.to);
+        const u8 burrowed_tile = get_tile_on_board(action.from);
+        u8 moving_tile = get_tile_on_board(action.to);
 
         if (burrowed_tile != EMPTY_TILE) {
             underworld[idx_from][underworld_sizes[idx_from]++] = burrowed_tile;
@@ -419,7 +419,7 @@ struct Board {
 
         if (get_tile_height(moving_tile) > 1u) {
             if (underworld_sizes[idx_to] > 0) {
-                const uint8_t released_tile = underworld[idx_to][--underworld_sizes[idx_to]];
+                const u8 released_tile = underworld[idx_to][--underworld_sizes[idx_to]];
                 underworld[idx_to][underworld_sizes[idx_to]] = 0;
                 set_tile_on_board(action.to, released_tile);
                 set_loc(released_tile, action.to);
@@ -430,10 +430,10 @@ struct Board {
             set_tile_on_board(action.to, EMPTY_TILE);
         }
 
-        const uint8_t old_height = static_cast<uint8_t>(get_tile_height(moving_tile) - 1u);
-        const uint8_t new_height =
-            static_cast<uint8_t>(std::min<size_t>(underworld_sizes[idx_from], 3u));
-        moving_tile = static_cast<uint8_t>(moving_tile + new_height - old_height);
+        const u8 old_height = static_cast<u8>(get_tile_height(moving_tile) - 1u);
+        const u8 new_height =
+            static_cast<u8>(std::min<usize>(underworld_sizes[idx_from], 3u));
+        moving_tile = static_cast<u8>(moving_tile + new_height - old_height);
 
         set_tile_on_board(action.from, moving_tile);
         set_loc(moving_tile, action.from);
@@ -466,7 +466,7 @@ struct Board {
             current_color = Color::White;
             ++turn;
         }
-        hash_history[static_cast<size_t>(ply) - 2u] = full_hash();
+        hash_history[static_cast<usize>(ply) - 2u] = full_hash();
         check_draw();
     }
 
@@ -478,10 +478,10 @@ struct Board {
         const auto toggle_tile_on_hex_set = [this](Color color, int loc) {
             pieces[color_index(color)].toggle(loc);
         };
-        const auto tile_without_height = [](uint8_t tile) {
-            return static_cast<uint8_t>(tile & static_cast<uint8_t>(~HEIGHT_MASK));
+        const auto tile_without_height = [](u8 tile) {
+            return static_cast<u8>(tile & static_cast<u8>(~HEIGHT_MASK));
         };
-        const auto xor_piece_hash = [this](uint8_t tile_no_height, int loc, int under_height) {
+        const auto xor_piece_hash = [this](u8 tile_no_height, int loc, int under_height) {
             hash ^= detail::piece_hash_value(tile_no_height, loc, under_height);
         };
         const auto xor_location_hash = [this](int loc) {
@@ -504,9 +504,9 @@ struct Board {
             break;
         case ActionKind::Move: {
             // This is not necessarily the current color, because the pillbug can move other pieces.
-            const uint8_t moved_tile = get_tile_on_board(action.to);
+            const u8 moved_tile = get_tile_on_board(action.to);
             const Color moved_color = get_tile_color(moved_tile);
-            const uint8_t moved_tile_no_height = tile_without_height(moved_tile);
+            const u8 moved_tile_no_height = tile_without_height(moved_tile);
 
             toggle_tile_on_hex_set(moved_color, action.to);
             toggle_tile_on_hex_set(moved_color, action.from);
@@ -519,11 +519,11 @@ struct Board {
             break;
         }
         case ActionKind::Climb: {
-            const size_t from_idx = static_cast<size_t>(action.from);
-            const size_t to_idx = static_cast<size_t>(action.to);
-            const uint8_t opened_tile = get_tile_on_board(action.from);
-            const uint8_t moved_tile = get_tile_on_board(action.to);
-            const uint8_t moved_tile_no_height = tile_without_height(moved_tile);
+            const usize from_idx = static_cast<usize>(action.from);
+            const usize to_idx = static_cast<usize>(action.to);
+            const u8 opened_tile = get_tile_on_board(action.from);
+            const u8 moved_tile = get_tile_on_board(action.to);
+            const u8 moved_tile_no_height = tile_without_height(moved_tile);
 
             // This is necessarily the current color, because the pillbug cannot make climbs.
             const Color moved_color = current_color;
@@ -539,7 +539,7 @@ struct Board {
             }
 
             if (get_tile_height(moved_tile) > 1u) {
-                const uint8_t covered_tile = underworld[to_idx][underworld_sizes[to_idx] - 1u];
+                const u8 covered_tile = underworld[to_idx][underworld_sizes[to_idx] - 1u];
                 // This is like a color tile was removed at the goal loc.
                 toggle_tile_on_hex_set(get_tile_color(covered_tile), action.to);
             } else {
@@ -566,10 +566,10 @@ struct Board {
         const auto toggle_tile_on_hex_set = [this](Color color, int loc) {
             pieces[color_index(color)].toggle(loc);
         };
-        const auto tile_without_height = [](uint8_t tile) {
-            return static_cast<uint8_t>(tile & static_cast<uint8_t>(~HEIGHT_MASK));
+        const auto tile_without_height = [](u8 tile) {
+            return static_cast<u8>(tile & static_cast<u8>(~HEIGHT_MASK));
         };
-        const auto xor_piece_hash = [this](uint8_t tile_no_height, int loc, int under_height) {
+        const auto xor_piece_hash = [this](u8 tile_no_height, int loc, int under_height) {
             hash ^= detail::piece_hash_value(tile_no_height, loc, under_height);
         };
         const auto xor_location_hash = [this](int loc) {
@@ -589,9 +589,9 @@ struct Board {
             const int moving_loc = action.from;
 
             // This is not necessarily the current color, because the pillbug can move other pieces.
-            const uint8_t moved_tile = get_tile_on_board(moving_loc);
+            const u8 moved_tile = get_tile_on_board(moving_loc);
             const Color moved_color = get_tile_color(moved_tile);
-            const uint8_t moved_tile_no_height = tile_without_height(moved_tile);
+            const u8 moved_tile_no_height = tile_without_height(moved_tile);
 
             toggle_tile_on_hex_set(moved_color, goal_loc);
             toggle_tile_on_hex_set(moved_color, moving_loc);
@@ -608,13 +608,13 @@ struct Board {
         case ActionKind::Climb: {
             const int goal_loc = action.to;
             const int moving_loc = action.from;
-            const size_t goal_idx = static_cast<size_t>(goal_loc);
-            const size_t moving_idx = static_cast<size_t>(moving_loc);
+            const usize goal_idx = static_cast<usize>(goal_loc);
+            const usize moving_idx = static_cast<usize>(moving_loc);
 
             // This assumes the color is already back at the color that made the change.
-            const uint8_t opened_tile = get_tile_on_board(goal_loc);
-            const uint8_t moved_tile = get_tile_on_board(moving_loc);
-            const uint8_t moved_tile_no_height = tile_without_height(moved_tile);
+            const u8 opened_tile = get_tile_on_board(goal_loc);
+            const u8 moved_tile = get_tile_on_board(moving_loc);
+            const u8 moved_tile_no_height = tile_without_height(moved_tile);
 
             // This is necessarily the current color, because the pillbug cannot make throw moves.
             const Color moved_color = current_color;
@@ -629,7 +629,7 @@ struct Board {
             }
 
             if (get_tile_height(moved_tile) > 1u) {
-                const uint8_t covered_tile =
+                const u8 covered_tile =
                     underworld[moving_idx][underworld_sizes[moving_idx] - 1u];
                 // This is like a color tile was removed at the moving loc.
                 toggle_tile_on_hex_set(get_tile_color(covered_tile), moving_loc);
@@ -655,10 +655,10 @@ struct Board {
     }
 
     void check_draw() {
-        const uint64_t h = full_hash();
+        const u64 h = full_hash();
         int count = 0;
         for (int i = static_cast<int>(ply) - 2; i >= 0; i -= 2) {
-            if (hash_history[static_cast<size_t>(i)] == h)
+            if (hash_history[static_cast<usize>(i)] == h)
                 ++count;
         }
         if (count >= 3) {
@@ -668,8 +668,8 @@ struct Board {
     }
 
     void check_gameover(bool undoing) {
-        const uint8_t white_q = tile_from_info(Color::White, Bug::QUEEN, 0);
-        const uint8_t black_q = tile_from_info(Color::Black, Bug::QUEEN, 0);
+        const u8 white_q = tile_from_info(Color::White, Bug::QUEEN, 0);
+        const u8 black_q = tile_from_info(Color::Black, Bug::QUEEN, 0);
 
         int wq_loc = get_loc(white_q);
         int bq_loc = get_loc(black_q);
@@ -712,7 +712,7 @@ struct Board {
         pieces[0].clear();
         pieces[1].clear();
         for (int loc = 0; loc < GRID_SIZE; ++loc) {
-            const uint8_t tile = get_tile_on_board(loc);
+            const u8 tile = get_tile_on_board(loc);
             if (tile == EMPTY_TILE)
                 continue;
             const Color color = get_tile_color(tile);
@@ -724,13 +724,13 @@ struct Board {
         hash = 0;
         location_hash = 0;
         for (int loc = 0; loc < GRID_SIZE; ++loc) {
-            const uint8_t tile = get_tile_on_board(loc);
+            const u8 tile = get_tile_on_board(loc);
             if (tile == EMPTY_TILE)
                 continue;
 
-            const int under_height = static_cast<int>(underworld_sizes[static_cast<size_t>(loc)]);
-            const uint8_t tile_without_height =
-                static_cast<uint8_t>(tile & static_cast<uint8_t>(~HEIGHT_MASK));
+            const int under_height = static_cast<int>(underworld_sizes[static_cast<usize>(loc)]);
+            const u8 tile_without_height =
+                static_cast<u8>(tile & static_cast<u8>(~HEIGHT_MASK));
             hash ^= detail::piece_hash_value(tile_without_height, loc, under_height);
             location_hash ^= detail::location_hash_value(loc);
         }

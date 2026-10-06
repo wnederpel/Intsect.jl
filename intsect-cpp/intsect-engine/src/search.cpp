@@ -26,7 +26,7 @@ Action timed_iterative_deepening(Board& board, float time_limit_s) {
 struct ActionBuffers {
     std::vector<std::array<Action, VALID_BUFFER_SIZE>> action_buffers;
 
-    explicit ActionBuffers(std::size_t max_depth) : action_buffers(max_depth + 1u) {}
+    explicit ActionBuffers(usize max_depth) : action_buffers(max_depth + 1u) {}
 };
 
 struct MinimaxSharedData {
@@ -38,7 +38,7 @@ struct MinimaxSharedData {
 
 struct MinimaxData {
     int depth_to_go;
-    std::size_t search_depth;
+    usize search_depth;
     float alpha = -INFINITY;
     float beta = INFINITY;
 };
@@ -69,8 +69,8 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
     }
 
     get_valid_actions_into(board, buffer);
-    const std::size_t action_count = board.action_index;
-    for (std::size_t action_i = 0; action_i < action_count; action_i++) {
+    const usize action_count = board.action_index;
+    for (usize action_i = 0; action_i < action_count; action_i++) {
         Action action = buffer[action_i];
         if (!board.do_action(action)) {
             SPDLOG_DEBUG("err: unable to do action {}", action_debug_string(action));

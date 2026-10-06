@@ -16,23 +16,23 @@ namespace detail {
 
 inline std::string left_pad(const std::string& s, int width) {
     if (static_cast<int>(s.size()) >= width)
-        return s.substr(0, static_cast<size_t>(width));
-    return std::string(static_cast<size_t>(width - static_cast<int>(s.size())), ' ') + s;
+        return s.substr(0, static_cast<usize>(width));
+    return std::string(static_cast<usize>(width - static_cast<int>(s.size())), ' ') + s;
 }
 
-inline std::string format_piece_location(const Board& board, int loc, uint8_t base_tile) {
+inline std::string format_piece_location(const Board& board, int loc, u8 base_tile) {
     if (loc == NOT_PLACED || loc == INVALID_LOC)
         return "";
     if (loc == UNDERGROUND) {
         for (int l = 0; l < GRID_SIZE; ++l) {
-            for (const uint8_t t : board.underworld[static_cast<size_t>(l)]) {
+            for (const u8 t : board.underworld[static_cast<usize>(l)]) {
                 if ((t & ~HEIGHT_MASK) == (base_tile & ~HEIGHT_MASK))
                     return std::to_string(l) + "(under)";
             }
         }
         return "underground";
     }
-    const uint8_t h = get_tile_height(board.get_tile_on_board(loc));
+    const u8 h = get_tile_height(board.get_tile_on_board(loc));
     return (h > 1) ? std::to_string(loc) + "^" + std::to_string(h) : std::to_string(loc);
 }
 
@@ -48,7 +48,7 @@ inline void print_board_visual(const Board& board, std::ostream& out = std::cout
 
         for (int col = 0; col < ROW_SIZE; ++col) {
             const int loc = row * ROW_SIZE + col;
-            const uint8_t tile = board.get_tile_on_board(loc);
+            const u8 tile = board.get_tile_on_board(loc);
 
             std::string cell;
             if (tile != EMPTY_TILE) {
@@ -70,15 +70,15 @@ inline void print_board_visual(const Board& board, std::ostream& out = std::cout
     constexpr std::array<Bug, 8> BUG_ORDER = {Bug::ANT,     Bug::GRASSHOPPER, Bug::BEETLE,
                                               Bug::SPIDER,  Bug::QUEEN,       Bug::LADYBUG,
                                               Bug::PILLBUG, Bug::MOSQUITO};
-    constexpr std::array<uint8_t, 8> MAX_NUMS = {2, 2, 1, 1, 0, 0, 0, 0};
+    constexpr std::array<u8, 8> MAX_NUMS = {2, 2, 1, 1, 0, 0, 0, 0};
 
-    for (size_t bi = 0; bi < BUG_ORDER.size(); ++bi) {
+    for (usize bi = 0; bi < BUG_ORDER.size(); ++bi) {
         const Bug bug = BUG_ORDER[bi];
-        const uint8_t max_num = MAX_NUMS[bi];
+        const u8 max_num = MAX_NUMS[bi];
 
-        for (uint8_t num = 0; num <= max_num; ++num) {
-            const uint8_t wtile = tile_from_info(Color::White, bug, num);
-            const uint8_t btile = tile_from_info(Color::Black, bug, num);
+        for (u8 num = 0; num <= max_num; ++num) {
+            const u8 wtile = tile_from_info(Color::White, bug, num);
+            const u8 btile = tile_from_info(Color::Black, bug, num);
             const int wloc = board.get_loc(wtile);
             const int bloc = board.get_loc(btile);
 
