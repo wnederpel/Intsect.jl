@@ -10,7 +10,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
-#include <iostream>
+#include <spdlog/spdlog.h>
 
 namespace intsect {
 
@@ -73,7 +73,7 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
     for (std::size_t action_i = 0; action_i < action_count; action_i++) {
         Action action = buffer[action_i];
         if (!board.do_action(action)) {
-            std::cout << "err: unable to do action " << action_debug_string(action) << "\n";
+            SPDLOG_DEBUG("err: unable to do action {}", action_debug_string(action));
             print_board_visual(board);
             continue;
         }
@@ -89,7 +89,7 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
 
         if (!board.undo()) {
             shared_data.times_up = true;
-            std::cout << "err: unable to undo action " << action_debug_string(action) << "\n";
+            SPDLOG_DEBUG("err: unable to undo action {}", action_debug_string(action));
             print_board_visual(board);
             break;
         }
@@ -125,7 +125,9 @@ Action iterative_deepening(Board& board, float time_limit_s) {
         .action_buffers = std::vector<std::array<Action, VALID_BUFFER_SIZE>>(100),
     };
     for (int depth = 1; true; depth++) {
-        std::cout << "iterative deepening with " << depth << "\n";
+        SPDLOG_INFO("iterative deepening {}, best action {}, best_score {}", depth,
+                    action_debug_string(best_action), best_score);
+
         MinimaxData data = MinimaxData{
             .depth_to_go = depth,
             .search_depth = 0u,
@@ -140,17 +142,15 @@ Action iterative_deepening(Board& board, float time_limit_s) {
             break;
         }
     }
-    // TODO: Add some logging frameworks
-    std::cout << "best score = " << best_score << "\n";
-    std::cout << "time over limit "
-              << std::chrono::duration<double>(std::chrono::steady_clock::now() - deadline).count()
-              << "\n";
-    std::cout
-        << "thought for "
-        << std::chrono::duration<double>(std::chrono::steady_clock::now() - deadline).count() +
-               time_limit_s
-        << "\n";
-    std::cout << "best action = " << action_debug_string(best_action) << "\n";
+    SPDLOG_INFO("best score = {}", best_score);
+    SPDLOG_TRACE(
+        "time over limit {}",
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - deadline).count());
+    SPDLOG_TRACE(
+        "thought for {}",
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - deadline).count() +
+            time_limit_s);
+    SPDLOG_INFO("best action = {}", action_debug_string(best_action));
     return best_action;
 }
 

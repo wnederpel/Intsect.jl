@@ -29,6 +29,12 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 option(INTSECT_BUILD_TOOLS "Build intsect developer tools target" ON)
 option(INTSECT_BUILD_TESTS "Build intsect test targets" ON)
 
+add_compile_definitions(
+  $<$<CONFIG:Release>:SPDLOG_ACTIVE_LEVEL=SPDLOG_LEVEL_OFF>
+  $<$<CONFIG:MinSizeRel>:SPDLOG_ACTIVE_LEVEL=SPDLOG_LEVEL_OFF>
+  $<$<CONFIG:Debug>:SPDLOG_ACTIVE_LEVEL=SPDLOG_LEVEL_TRACE>
+  $<$<CONFIG:RelWithDebInfo>:SPDLOG_ACTIVE_LEVEL=SPDLOG_LEVEL_TRACE>)
+
 # Shared compiler options: warnings-as-errors, C++23, and debug sanitizers.
 # Everything links this INTERFACE target so the rules apply uniformly.
 include(CompilerOptions)
@@ -46,6 +52,18 @@ if(INTSECT_BUILD_TESTS)
     GIT_TAG v2.4.11)
   FetchContent_MakeAvailable(doctest)
 endif()
+
+# spdlog is built as a compiled static library. Its examples, tests, and
+# install rules are not needed by Intsect.
+include(FetchContent)
+set(SPDLOG_BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
+set(SPDLOG_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(SPDLOG_BUILD_BENCH OFF CACHE BOOL "" FORCE)
+set(SPDLOG_INSTALL OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(spdlog
+  GIT_REPOSITORY https://github.com/gabime/spdlog.git
+  GIT_TAG v1.15.3)
+FetchContent_MakeAvailable(spdlog)
 
 add_subdirectory(intsect-engine)
 add_subdirectory(intsect-cli)

@@ -7,4 +7,6 @@ add_library(intsect-engine STATIC ${ENGINE_SOURCES})
 
 target_include_directories(intsect-engine PUBLIC include)
 
-target_link_libraries(intsect-engine PUBLIC intsect_options)
+target_link_libraries(intsect-engine
+  PUBLIC intsect_options
+  PRIVATE spdlog::spdlog)

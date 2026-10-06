@@ -3,10 +3,10 @@
 #include "intsect/board.hpp"
 #include "intsect/game_string.hpp"
 #include "intsect/move_generation.hpp"
+#include "spdlog/spdlog.h"
 
 #include <chrono>
 #include <cstddef>
-#include <iostream>
 #include <string>
 #include <vector>
 
@@ -49,7 +49,7 @@ size_t perft_impl(Board& board, int depth, PerftContext& context) {
         s &= board.undo();
 
         if (!s) {
-            std::cout << "Some action was invalid";
+            SPDLOG_WARN("Some action was invalid");
             return (size_t)-1;
         }
     }
@@ -78,13 +78,13 @@ void perft_with_output(Board& board, int depth) {
         const size_t result = perft_impl(board, i, context);
         const auto elapsed = std::chrono::steady_clock::now() - start;
         const double seconds = std::chrono::duration<double>(elapsed).count();
-        const double kilo_nodes_per_second =
-            (seconds > 0.0) ? static_cast<double>(result) / seconds / 1000.0 : 0.0;
-        const size_t knps_rounded = static_cast<size_t>(kilo_nodes_per_second + 0.5);
+        const double mega_nodes_per_second =
+            (seconds > 0.0) ? static_cast<double>(result) / seconds / 1000000.0 : 0.0;
+        const size_t knps_rounded = static_cast<size_t>(mega_nodes_per_second + 0.5);
 
-        std::cout << "perft(" << i << ") = " << format_with_thousands_sep(result) << "\n"
-                  << "  time = " << seconds << " s, "
-                  << "speed = " << format_with_thousands_sep(knps_rounded) << " KN/s\n";
+        SPDLOG_INFO("perft({}) = {}\n    time = {} s, speed = {} MN/S", i,
+                    format_with_thousands_sep(result), seconds,
+                    format_with_thousands_sep(knps_rounded));
     }
 }
 

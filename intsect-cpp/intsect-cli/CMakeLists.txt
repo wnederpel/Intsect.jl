@@ -3,6 +3,6 @@
 add_executable(intsect-cli
   src/main.cpp)
 
-target_link_libraries(intsect-cli PRIVATE intsect-engine intsect_options)
+target_link_libraries(intsect-cli PRIVATE intsect-engine intsect_options spdlog::spdlog)
 
 intsect_copy_runtime_deps(intsect-cli)
