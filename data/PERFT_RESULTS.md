@@ -765,5 +765,4 @@ total time       = 34.73 seconds
 
 time performance is similar at top speed, but less reliable because of gc. Continuing with overwriting.
 
-
-
+(maybe 100.000 kn/s is more realistic here)

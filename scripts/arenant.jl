@@ -2,7 +2,7 @@ using Intsect
 using PProf: PProf
 using Profile: Profile
 
-time_limit = 0.02
+time_limit = 0.1
 debug = true
 full_debug = false
 
