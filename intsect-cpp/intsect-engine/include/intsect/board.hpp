@@ -1,39 +1,18 @@
 #pragma once
 
+#include "action.hpp"
 #include "hex_set.hpp"
 #include "tile.hpp"
+#include "tile_string.hpp"
 #include "types.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <iostream>
 
 namespace intsect {
-
-enum class ActionKind : uint8_t { Move, Climb, Placement, Pass };
-
-struct Action {
-    ActionKind kind = ActionKind::Pass;
-    int from = INVALID_LOC;
-    int to = INVALID_LOC;
-    uint8_t tile = 0;
-
-    [[nodiscard]] static Action make_move(int from, int to) noexcept {
-        return {ActionKind::Move, from, to, 0};
-    }
-    [[nodiscard]] static Action make_climb(int from, int to) noexcept {
-        return {ActionKind::Climb, from, to, 0};
-    }
-    [[nodiscard]] static Action make_placement(int to, uint8_t tile) noexcept {
-        return {ActionKind::Placement, INVALID_LOC, to, tile};
-    }
-    [[nodiscard]] static Action make_pass() noexcept {
-        return {ActionKind::Pass, INVALID_LOC, INVALID_LOC, 0};
-    }
-
-    bool operator==(const Action&) const = default;
-};
 
 inline constexpr int HISTORY_BUFFER_SIZE = 600;
 inline constexpr int MAX_UNDERWORLD_DEPTH =
@@ -172,6 +151,9 @@ struct Board {
         for (int i = 0; i < 36; ++i) {
             if (!detail::is_valid_shifted_tile(static_cast<uint8_t>(i)))
                 tile_locs[static_cast<size_t>(i)] = INVALID_LOC;
+        }
+        for (size_t i = 0; i < GRID_SIZE; i++) {
+            underworld[i].fill(EMPTY_TILE);
         }
 
         placeable_tiles[0] = {tile_from_info(Color::White, Bug::ANT, 0),
@@ -383,17 +365,17 @@ struct Board {
             if (underworld_sizes[idx_from] == 0)
                 return false;
             const uint8_t released_tile = underworld[idx_from][--underworld_sizes[idx_from]];
-            underworld[idx_from][underworld_sizes[idx_from]] = 0;
+            underworld[idx_from][underworld_sizes[idx_from]] = EMPTY_TILE;
             set_tile_on_board(action.from, released_tile);
             set_loc(released_tile, action.from);
         } else {
             set_tile_on_board(action.from, EMPTY_TILE);
         }
 
-        const uint8_t old_height = static_cast<uint8_t>(get_tile_height(moving_tile) - 1u);
+        const uint8_t old_height = get_tile_height(moving_tile);
         const uint8_t new_height =
-            static_cast<uint8_t>(std::min<size_t>(underworld_sizes[idx_to], 3u));
-        moving_tile = static_cast<uint8_t>(moving_tile + new_height - old_height);
+            static_cast<uint8_t>(std::min<size_t>(underworld_sizes[idx_to] + 1, 3u));
+        moving_tile = static_cast<uint8_t>((moving_tile - old_height) + new_height);
 
         set_tile_on_board(action.to, moving_tile);
         set_loc(moving_tile, action.to);
