@@ -6,8 +6,10 @@
 #include "intsect/board.hpp"
 #include "intsect/tile.hpp"
 #include "intsect/types.hpp"
+#include "tile_string.hpp"
 
 #include <array>
+#include <cstddef>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -15,54 +17,6 @@
 #include <vector>
 
 namespace intsect {
-
-// ---- Tile name ----
-
-inline std::string tile_name(uint8_t tile) {
-    if (tile == EMPTY_TILE)
-        return "empty";
-
-    const Color color = get_tile_color(tile);
-    const Bug bug = get_tile_bug(tile);
-    const uint8_t bug_num = get_tile_bug_num(tile);
-
-    std::string name;
-    name += (color == Color::White) ? 'w' : 'b';
-
-    switch (bug) {
-    case Bug::ANT:
-        name += 'A';
-        break;
-    case Bug::GRASSHOPPER:
-        name += 'G';
-        break;
-    case Bug::BEETLE:
-        name += 'B';
-        break;
-    case Bug::SPIDER:
-        name += 'S';
-        break;
-    case Bug::QUEEN:
-        name += 'Q';
-        break;
-    case Bug::LADYBUG:
-        name += 'L';
-        break;
-    case Bug::PILLBUG:
-        name += 'P';
-        break;
-    case Bug::MOSQUITO:
-        name += 'M';
-        break;
-    }
-
-    // Multi-instance bugs (Ant, Grasshopper, Beetle, Spider) get a 1-based number.
-    if (bug == Bug::ANT || bug == Bug::GRASSHOPPER || bug == Bug::BEETLE || bug == Bug::SPIDER) {
-        name += static_cast<char>('1' + bug_num);
-    }
-
-    return name;
-}
 
 // Look up a tile by UHP short name ("wQ", "bA1", etc.).
 // Returns EMPTY_TILE if the name is unrecognized.
@@ -143,15 +97,11 @@ inline std::string move_string_goal(const Board& board, int goal_loc,
         if (neigh_tile == EMPTY_TILE)
             continue;
 
-        // Skip the moving piece unless it is elevated (beetle stacked).
+        // Skip the moving piece unless it is elevated (beetle stacked, may move to location no
+        // other tile touches).
         if (neigh_loc == moving_loc) {
             if (get_tile_height(neigh_tile) <= 1)
                 continue;
-            // Use the tile directly beneath the moving piece.
-            const auto& stack = board.underworld[static_cast<size_t>(moving_loc)];
-            if (stack.empty())
-                continue;
-            neigh_tile = stack.back();
         }
 
         const std::string ref = tile_name(neigh_tile);
@@ -274,7 +224,7 @@ inline std::optional<Action> action_from_move_string(const Board& board, const s
         return Action::make_placement(goal_loc, piece_tile);
 
     const uint8_t goal_tile = board.get_tile_on_board(goal_loc);
-    if (goal_tile != EMPTY_TILE)
+    if (goal_tile != EMPTY_TILE || board.underworld_sizes[static_cast<size_t>(moving_loc)] != 0)
         return Action::make_climb(moving_loc, goal_loc);
     return Action::make_move(moving_loc, goal_loc);
 }

@@ -1,6 +1,7 @@
 // Universal Hive Protocol engine front-end.
 // https://github.com/jonthysell/Mzinga/wiki/UniversalHiveProtocol
 
+#include "intsect/action_debug_string.hpp"
 #include "intsect/board.hpp"
 #include "intsect/board_visualization.hpp"
 #include "intsect/game_string.hpp"
@@ -10,6 +11,8 @@
 #include "intsect/types.hpp"
 #include "intsect/version.hpp"
 
+#include <cmath>
+#include <iomanip>
 #include <iostream>
 #include <optional>
 #include <sstream>
@@ -105,6 +108,8 @@ void cmd_newgame(EngineState& state, const std::string& param) {
             std::cout << "ok\n";
             return;
         }
+        std::cout << "applying move " << std::left << std::setw(8) << parts[i] << std::right << ": "
+                  << intsect::action_debug_string(*action) << "\n";
         if (!state.board->do_action(*action)) {
             std::cout << "err Cannot apply move: " << parts[i] << '\n';
             std::cout << "ok\n";
@@ -153,7 +158,7 @@ void cmd_perft(EngineState& state, int depth) {
 void cmd_bestmove(EngineState& state, float time_limit_s) {
     Action action = get_best_action(state.board.value(), time_limit_s);
     std::string action_string = intsect::move_string_from_action(state.board.value(), action);
-    std::cout << "Best move = " << action_string << "\n";
+    std::cout << action_string << "\n";
     std::cout << "ok\n";
 }
 
@@ -208,6 +213,58 @@ bool require_game(const EngineState& state) {
     return s.substr(first, last - first + 1u);
 }
 
+[[nodiscard]] std::optional<float> parse_time_limit(std::string_view value) {
+    try {
+        const size_t first_colon = value.find(':');
+        if (first_colon == std::string_view::npos) {
+            size_t parsed = 0;
+            const double seconds = std::stod(std::string(value), &parsed);
+            if (parsed != value.size() || !std::isfinite(seconds) || seconds <= 0.0) {
+                return std::nullopt;
+            }
+            const float result = static_cast<float>(seconds);
+            return std::isfinite(result) ? std::optional<float>(result) : std::nullopt;
+        }
+
+        const size_t second_colon = value.find(':', first_colon + 1u);
+        if (second_colon == std::string_view::npos) {
+            return std::nullopt;
+        }
+
+        size_t parsed = 0;
+        const unsigned long hours = std::stoul(std::string(value.substr(0, first_colon)), &parsed);
+        if (parsed != first_colon) {
+            return std::nullopt;
+        }
+
+        const std::string_view minute_text =
+            value.substr(first_colon + 1u, second_colon - first_colon - 1u);
+        const unsigned long minutes = std::stoul(std::string(minute_text), &parsed);
+        if (parsed != minute_text.size() || minutes >= 60u) {
+            return std::nullopt;
+        }
+
+        const std::string_view second_text = value.substr(second_colon + 1u);
+        const double seconds = std::stod(std::string(second_text), &parsed);
+        if (parsed != second_text.size() || !std::isfinite(seconds) || seconds < 0.0 ||
+            seconds >= 60.0) {
+            return std::nullopt;
+        }
+
+        const double total_seconds =
+            static_cast<double>(hours) * 3600.0 + static_cast<double>(minutes) * 60.0 + seconds;
+        if (total_seconds <= 0.0 || !std::isfinite(total_seconds)) {
+            return std::nullopt;
+        }
+        const float result = static_cast<float>(total_seconds);
+        return std::isfinite(result) ? std::optional<float>(result) : std::nullopt;
+    } catch (const std::invalid_argument&) {
+        return std::nullopt;
+    } catch (const std::out_of_range&) {
+        return std::nullopt;
+    }
+}
+
 // Returns false if command requests program termination.
 bool execute_command_line(EngineState& state, const std::string& raw_line) {
     std::string line = raw_line;
@@ -253,9 +310,21 @@ bool execute_command_line(EngineState& state, const std::string& raw_line) {
         if (require_game(state)) {
             float time_limit_s = 1.0F;
             if (!rest.empty()) {
-                std::istringstream n_iss(rest);
-                if (!(n_iss >> time_limit_s) || time_limit_s <= 0.0F)
-                    time_limit_s = 1.0F;
+                std::string time_argument = rest;
+                std::istringstream time_iss(rest);
+                std::string time_keyword;
+                time_iss >> time_keyword;
+                if (time_keyword == "time") {
+                    std::getline(time_iss >> std::ws, time_argument);
+                }
+
+                const auto parsed_time_limit = parse_time_limit(time_argument);
+                if (!parsed_time_limit.has_value()) {
+                    std::cout << "err Invalid time limit: " << rest << '\n';
+                    std::cout << "ok\n";
+                    return true;
+                }
+                time_limit_s = *parsed_time_limit;
             }
             cmd_bestmove(state, time_limit_s);
         }
@@ -279,8 +348,8 @@ bool execute_command_line(EngineState& state, const std::string& raw_line) {
         return false;
     } else {
         std::cout << "err Invalid command: " << cmd
-                  << ". Valid: info newgame play pass validmoves bestmove undo "
-                     "options show quit\n";
+                        << ". Valid: info newgame play pass validmoves perft bestmove undo "
+                            "options show quit exit\n";
         std::cout << "ok\n";
     }
 
@@ -301,7 +370,9 @@ bool execute_command_list(EngineState& state, const std::string& input) {
         if (trimmed.empty()) {
             continue;
         }
-        std::cout << trimmed << "\n";
+        if (trimmed_input.find(',') != std::string::npos) {
+            std::cout << trimmed << "\n";
+        }
         if (!execute_command_line(state, trimmed)) {
             return false;
         }

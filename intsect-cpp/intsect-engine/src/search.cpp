@@ -1,7 +1,9 @@
 
 #include "intsect/search.hpp"
 
+#include "intsect/action_debug_string.hpp"
 #include "intsect/board.hpp"
+#include "intsect/board_visualization.hpp"
 #include "intsect/evaluate.hpp"
 #include "intsect/move_generation.hpp"
 
@@ -70,7 +72,11 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
     const std::size_t action_count = board.action_index;
     for (std::size_t action_i = 0; action_i < action_count; action_i++) {
         Action action = buffer[action_i];
-        board.do_action(action);
+        if (!board.do_action(action)) {
+            std::cout << "err: unable to do action " << action_debug_string(action) << "\n";
+            print_board_visual(board);
+            continue;
+        }
 
         MinimaxData new_data = d;
         new_data.alpha = -d.beta;
@@ -81,7 +87,12 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         // the current player (and the current player just switched bc of do action)
         float new_score = -minimax(board, new_data, shared_data).best_score;
 
-        board.undo();
+        if (!board.undo()) {
+            shared_data.times_up = true;
+            std::cout << "err: unable to undo action " << action_debug_string(action) << "\n";
+            print_board_visual(board);
+            break;
+        }
 
         if (new_score >= score_this_lvl) {
             score_this_lvl = new_score;
@@ -129,11 +140,17 @@ Action iterative_deepening(Board& board, float time_limit_s) {
             break;
         }
     }
-
+    // TODO: Add some logging frameworks
     std::cout << "best score = " << best_score << "\n";
     std::cout << "time over limit "
               << std::chrono::duration<double>(std::chrono::steady_clock::now() - deadline).count()
               << "\n";
+    std::cout
+        << "thought for "
+        << std::chrono::duration<double>(std::chrono::steady_clock::now() - deadline).count() +
+               time_limit_s
+        << "\n";
+    std::cout << "best action = " << action_debug_string(best_action) << "\n";
     return best_action;
 }
 
