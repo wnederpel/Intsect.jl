@@ -3,8 +3,9 @@ intsect:
   # - intsect 2026-03-06_2_suggested_actions
   # - intsect 2026-03-06_3_transposition_table
   # - intsect 2026-03-13_4_transposition_table_pv_fix
-  - intsect 2026-04-09_5_eval_improvements
+  # - intsect 2026-04-09_5_eval_improvements
   - source
-existing_engines: []
+existing_engines:
+  - ../intsect-cpp/build/fast/intsect-cli/intsect-cli.exe
   # - MzingaEngine.exe
   # - nokamute.exe
