@@ -16,22 +16,22 @@ inline constexpr int HEX_SET_NUM_WORDS = GRID_SIZE / 64;
 // Bit layout: location L lives in word[L >> 6], bit (L & 63).
 // Default construction zero-initialises all bits.
 struct HexSet {
-    std::array<uint64_t, HEX_SET_NUM_WORDS> table{};
+    std::array<u64, HEX_SET_NUM_WORDS> table{};
 
     void set(int loc) noexcept {
-        table[static_cast<size_t>(loc >> 6)] |= uint64_t{1} << (loc & 63);
+        table[static_cast<usize>(loc >> 6)] |= u64{1} << (loc & 63);
     }
 
     void remove(int loc) noexcept {
-        table[static_cast<size_t>(loc >> 6)] &= ~(uint64_t{1} << (loc & 63));
+        table[static_cast<usize>(loc >> 6)] &= ~(u64{1} << (loc & 63));
     }
 
     void toggle(int loc) noexcept {
-        table[static_cast<size_t>(loc >> 6)] ^= uint64_t{1} << (loc & 63);
+        table[static_cast<usize>(loc >> 6)] ^= u64{1} << (loc & 63);
     }
 
     [[nodiscard]] bool get(int loc) const noexcept {
-        return (table[static_cast<size_t>(loc >> 6)] & (uint64_t{1} << (loc & 63))) != 0;
+        return (table[static_cast<usize>(loc >> 6)] & (u64{1} << (loc & 63))) != 0;
     }
 
     void clear() noexcept {
@@ -41,13 +41,13 @@ struct HexSet {
     // Bitwise OR with another set.
     void union_with(const HexSet& other) noexcept {
         for (int i = 0; i < HEX_SET_NUM_WORDS; ++i)
-            table[static_cast<size_t>(i)] |= other.table[static_cast<size_t>(i)];
+            table[static_cast<usize>(i)] |= other.table[static_cast<usize>(i)];
     }
 
     // Return the number of set bits.
     [[nodiscard]] int count() const noexcept {
         int n = 0;
-        for (uint64_t w : table)
+        for (u64 w : table)
             n += std::popcount(w);
         return n;
     }
@@ -60,10 +60,10 @@ struct HexSet {
     // Uses std::countr_zero (C++20) to find the lowest set bit efficiently.
     template <typename F> void for_each_bit_set(F f) const noexcept {
         for (int i = 0; i < HEX_SET_NUM_WORDS; ++i) {
-            uint64_t word = table[static_cast<size_t>(i)];
+            u64 word = table[static_cast<usize>(i)];
             while (word != 0) {
                 int b = std::countr_zero(word);
-                word &= word - uint64_t{1}; // clear lowest set bit
+                word &= word - u64{1}; // clear lowest set bit
                 f(i * 64 + b);
             }
         }

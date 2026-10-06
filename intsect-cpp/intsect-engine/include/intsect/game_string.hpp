@@ -20,7 +20,7 @@ namespace intsect {
 
 // Look up a tile by UHP short name ("wQ", "bA1", etc.).
 // Returns EMPTY_TILE if the name is unrecognized.
-inline uint8_t tile_by_name(std::string_view name) {
+inline u8 tile_by_name(std::string_view name) {
     if (name.size() < 2 || name.size() > 3)
         return EMPTY_TILE;
 
@@ -70,11 +70,11 @@ inline uint8_t tile_by_name(std::string_view name) {
         return EMPTY_TILE;
     }
 
-    uint8_t bug_num = 0;
+    u8 bug_num = 0;
     if (name.size() == 3) {
         if (name[2] < '1' || name[2] > '3')
             return EMPTY_TILE;
-        bug_num = static_cast<uint8_t>(name[2] - '1');
+        bug_num = static_cast<u8>(name[2] - '1');
     }
 
     return tile_from_info(color, bug, bug_num);
@@ -92,7 +92,7 @@ inline std::string move_string_goal(const Board& board, int goal_loc,
                                     int moving_loc = INVALID_LOC) {
     for (Direction dir : DIRECTION_ORDER) {
         const int neigh_loc = apply_direction(goal_loc, dir);
-        uint8_t neigh_tile = board.get_tile_on_board(neigh_loc);
+        u8 neigh_tile = board.get_tile_on_board(neigh_loc);
 
         if (neigh_tile == EMPTY_TILE)
             continue;
@@ -132,12 +132,12 @@ inline std::string move_string_from_action(const Board& board, const Action& act
     case ActionKind::Placement:
         return tile_name(action.tile) + move_string_goal(board, action.to);
     case ActionKind::Move: {
-        const uint8_t moving_tile = board.get_tile_on_board(action.from);
+        const u8 moving_tile = board.get_tile_on_board(action.from);
         return tile_name(moving_tile) + move_string_goal(board, action.to, action.from);
     }
     case ActionKind::Climb: {
-        const uint8_t moving_tile = board.get_tile_on_board(action.from);
-        const uint8_t goal_tile = board.get_tile_on_board(action.to);
+        const u8 moving_tile = board.get_tile_on_board(action.from);
+        const u8 goal_tile = board.get_tile_on_board(action.to);
         if (goal_tile != EMPTY_TILE) {
             // Climbing onto another piece: just name the target piece.
             return tile_name(moving_tile) + " " + tile_name(goal_tile);
@@ -163,7 +163,7 @@ inline std::optional<Action> action_from_move_string(const Board& board, const s
     const std::string piece_name = (space == std::string::npos) ? s : s.substr(0, space);
     const std::string pos_token = (space == std::string::npos) ? "" : s.substr(space + 1);
 
-    const uint8_t piece_tile = tile_by_name(piece_name);
+    const u8 piece_tile = tile_by_name(piece_name);
     if (piece_tile == EMPTY_TILE)
         return std::nullopt;
 
@@ -197,7 +197,7 @@ inline std::optional<Action> action_from_move_string(const Board& board, const s
     } else {
         // No direction indicator → beetle/mosquito climbing on top of ref piece.
         ref_name = pos_token;
-        const uint8_t ref_tile = tile_by_name(ref_name);
+        const u8 ref_tile = tile_by_name(ref_name);
         if (ref_tile == EMPTY_TILE)
             return std::nullopt;
         const int ref_loc = board.get_loc(ref_tile);
@@ -210,7 +210,7 @@ inline std::optional<Action> action_from_move_string(const Board& board, const s
     }
 
     // Locate the reference piece and compute the goal location.
-    const uint8_t ref_tile = tile_by_name(ref_name);
+    const u8 ref_tile = tile_by_name(ref_name);
     if (ref_tile == EMPTY_TILE)
         return std::nullopt;
     const int ref_loc = board.get_loc(ref_tile);
@@ -223,8 +223,8 @@ inline std::optional<Action> action_from_move_string(const Board& board, const s
     if (moving_loc == NOT_PLACED)
         return Action::make_placement(goal_loc, piece_tile);
 
-    const uint8_t goal_tile = board.get_tile_on_board(goal_loc);
-    if (goal_tile != EMPTY_TILE || board.underworld_sizes[static_cast<size_t>(moving_loc)] != 0)
+    const u8 goal_tile = board.get_tile_on_board(goal_loc);
+    if (goal_tile != EMPTY_TILE || board.underworld_sizes[static_cast<usize>(moving_loc)] != 0)
         return Action::make_climb(moving_loc, goal_loc);
     return Action::make_move(moving_loc, goal_loc);
 }
@@ -232,9 +232,9 @@ inline std::optional<Action> action_from_move_string(const Board& board, const s
 // ---- Game string components ----
 
 inline std::string game_type_string(Variant variant) {
-    const bool m = (static_cast<uint8_t>(variant) & static_cast<uint8_t>(Variant::M)) != 0u;
-    const bool l = (static_cast<uint8_t>(variant) & static_cast<uint8_t>(Variant::L)) != 0u;
-    const bool p = (static_cast<uint8_t>(variant) & static_cast<uint8_t>(Variant::P)) != 0u;
+    const bool m = (static_cast<u8>(variant) & static_cast<u8>(Variant::M)) != 0u;
+    const bool l = (static_cast<u8>(variant) & static_cast<u8>(Variant::L)) != 0u;
+    const bool p = (static_cast<u8>(variant) & static_cast<u8>(Variant::P)) != 0u;
 
     std::string s = "Base";
     if (m || l || p) {
@@ -251,14 +251,14 @@ inline std::string game_type_string(Variant variant) {
 
 inline Variant parse_game_type_string(const std::string& s) {
     // Expected: "Base" or "Base+[M][L][P]"
-    uint8_t flags = 0;
-    for (size_t i = 5; i < s.size(); ++i) { // characters after "Base+"
+    u8 flags = 0;
+    for (usize i = 5; i < s.size(); ++i) { // characters after "Base+"
         if (s[i] == 'M')
-            flags |= static_cast<uint8_t>(Variant::M);
+            flags |= static_cast<u8>(Variant::M);
         else if (s[i] == 'L')
-            flags |= static_cast<uint8_t>(Variant::L);
+            flags |= static_cast<u8>(Variant::L);
         else if (s[i] == 'P')
-            flags |= static_cast<uint8_t>(Variant::P);
+            flags |= static_cast<u8>(Variant::P);
     }
     return static_cast<Variant>(flags);
 }
@@ -281,7 +281,7 @@ inline Board parse_game_string(const std::string& s) {
     }
 
     Board board = Board(parse_game_type_string(parts[0]));
-    for (size_t i = 3; i < parts.size(); ++i) {
+    for (usize i = 3; i < parts.size(); ++i) {
         const auto action = intsect::action_from_move_string(board, parts[i]);
         board.do_action(action.value());
     }

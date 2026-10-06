@@ -6,13 +6,13 @@
 
 namespace intsect {
 
-inline std::string tile_name(uint8_t tile) {
+inline std::string tile_name(u8 tile) {
     if (tile == EMPTY_TILE)
         return "empty";
 
     const Color color = get_tile_color(tile);
     const Bug bug = get_tile_bug(tile);
-    const uint8_t bug_num = get_tile_bug_num(tile);
+    const u8 bug_num = get_tile_bug_num(tile);
 
     std::string name;
     name += (color == Color::White) ? 'w' : 'b';

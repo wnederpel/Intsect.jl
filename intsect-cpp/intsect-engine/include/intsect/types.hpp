@@ -1,5 +1,7 @@
 #pragma once
 
+#include "misc.hpp"
+
 #include <cstdint>
 
 namespace intsect {
@@ -13,7 +15,7 @@ inline constexpr int MID = (ROW_SIZE + 1) * (ROW_SIZE / 2); // 136
 
 // Enumerations.
 
-enum class Bug : uint8_t {
+enum class Bug : u8 {
     ANT = 1,
     GRASSHOPPER = 2,
     BEETLE = 3,
@@ -24,7 +26,7 @@ enum class Bug : uint8_t {
     MOSQUITO = 8,
 };
 
-enum class Direction : uint8_t {
+enum class Direction : u8 {
     NW = 0,
     NE = 1,
     E = 2,
@@ -33,7 +35,7 @@ enum class Direction : uint8_t {
     W = 5,
 };
 
-enum class Color : uint8_t {
+enum class Color : u8 {
     White = 1,
     Black = 2,
     Draw = 3,
@@ -41,7 +43,7 @@ enum class Color : uint8_t {
 };
 
 // Encoded as bit flags (M=1, L=2, P=4) so combinations are unambiguous.
-enum class Variant : uint8_t {
+enum class Variant : u8 {
     Base = 0,
     M = 1,
     L = 2,

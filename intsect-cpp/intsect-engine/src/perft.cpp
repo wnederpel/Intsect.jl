@@ -14,11 +14,11 @@ namespace intsect {
 
 namespace {
 
-std::string format_with_thousands_sep(size_t value) {
+std::string format_with_thousands_sep(usize value) {
     std::string digits = std::to_string(value);
     const int insert_from = static_cast<int>(digits.size()) - 3;
     for (int i = insert_from; i > 0; i -= 3) {
-        digits.insert(static_cast<size_t>(i), ".");
+        digits.insert(static_cast<usize>(i), ".");
     }
     return digits;
 }
@@ -26,31 +26,31 @@ std::string format_with_thousands_sep(size_t value) {
 struct PerftContext {
     std::vector<std::array<Action, VALID_BUFFER_SIZE>> action_buffers;
 
-    explicit PerftContext(int max_depth) : action_buffers(static_cast<size_t>(max_depth) + 1u) {}
+    explicit PerftContext(int max_depth) : action_buffers(static_cast<usize>(max_depth) + 1u) {}
 };
 
-size_t perft_impl(Board& board, int depth, PerftContext& context) {
+usize perft_impl(Board& board, int depth, PerftContext& context) {
     if (depth <= 0) {
         return 1;
     }
 
-    auto& action_buffer = context.action_buffers[static_cast<size_t>(depth)];
+    auto& action_buffer = context.action_buffers[static_cast<usize>(depth)];
     get_valid_actions_into(board, action_buffer);
-    const size_t action_count = board.action_index;
+    const usize action_count = board.action_index;
 
     if (depth == 1)
-        return static_cast<size_t>(action_count);
+        return static_cast<usize>(action_count);
 
-    size_t total = 0;
-    for (size_t i = 0; i < action_count; ++i) {
-        const Action& action = action_buffer[static_cast<size_t>(i)];
+    usize total = 0;
+    for (usize i = 0; i < action_count; ++i) {
+        const Action& action = action_buffer[static_cast<usize>(i)];
         bool s = board.do_action(action);
         total += perft_impl(board, depth - 1, context);
         s &= board.undo();
 
         if (!s) {
             SPDLOG_WARN("Some action was invalid");
-            return (size_t)-1;
+            return (usize)-1;
         }
     }
     return total;
@@ -60,7 +60,7 @@ size_t perft_impl(Board& board, int depth, PerftContext& context) {
 
 // Pass by reference for efficiency and to follow standard minimax/perft pattern.
 // The board state is modified in place (do_action), explored recursively, then restored (undo).
-size_t perft(Board& board, int depth) {
+usize perft(Board& board, int depth) {
     if (depth <= 0)
         return 1;
 
@@ -75,12 +75,12 @@ void perft_with_output(Board& board, int depth) {
     PerftContext context(depth);
     for (int i = 1; i <= depth; ++i) {
         const auto start = std::chrono::steady_clock::now();
-        const size_t result = perft_impl(board, i, context);
+        const usize result = perft_impl(board, i, context);
         const auto elapsed = std::chrono::steady_clock::now() - start;
         const double seconds = std::chrono::duration<double>(elapsed).count();
         const double mega_nodes_per_second =
             (seconds > 0.0) ? static_cast<double>(result) / seconds / 1000000.0 : 0.0;
-        const size_t knps_rounded = static_cast<size_t>(mega_nodes_per_second + 0.5);
+        const usize knps_rounded = static_cast<usize>(mega_nodes_per_second + 0.5);
 
         SPDLOG_INFO("perft({}) = {}\n    time = {} s, speed = {} MN/S", i,
                     format_with_thousands_sep(result), seconds,
