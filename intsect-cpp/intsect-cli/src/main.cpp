@@ -15,6 +15,7 @@
 #include <iomanip>
 #include <iostream>
 #include <optional>
+#include <spdlog/spdlog.h>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -348,8 +349,8 @@ bool execute_command_line(EngineState& state, const std::string& raw_line) {
         return false;
     } else {
         std::cout << "err Invalid command: " << cmd
-                        << ". Valid: info newgame play pass validmoves perft bestmove undo "
-                            "options show quit exit\n";
+                  << ". Valid: info newgame play pass validmoves perft bestmove undo "
+                     "options show quit exit\n";
         std::cout << "ok\n";
     }
 
@@ -384,6 +385,10 @@ bool execute_command_list(EngineState& state, const std::string& input) {
 } // namespace
 
 int main(int argc, char** argv) {
+#if SPDLOG_ACTIVE_LEVEL == SPDLOG_LEVEL_TRACE
+    spdlog::set_level(spdlog::level::trace);
+#endif
+
     EngineState state; // no active game until newgame is called
 
     // UHP: print info automatically on startup so the viewer knows the engine
