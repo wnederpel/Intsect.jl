@@ -13,4 +13,6 @@ using i16 = std::int16_t;
 using i8 = std::int8_t;
 using usize = std::size_t;
 
+using Value = i32;
+
 } // namespace intsect

@@ -7,8 +7,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cstddef>
-#include <cstdint>
 
 namespace intsect {
 
@@ -82,13 +80,12 @@ inline constexpr bool is_valid_shifted_tile(u8 shifted_tile) noexcept {
 }
 
 inline constexpr u64 piece_hash_value(u8 tile_without_height, int loc,
-                                           int underworld_height) noexcept {
+                                      int underworld_height) noexcept {
     // Julia indexes HASH_VALUES with [tile>>2 + height*36 + loc*36*7].
     const u8 shifted_tile = static_cast<u8>(tile_without_height >> INDEX_SHIFT);
     const int safe_height = std::clamp(underworld_height, 0, 6);
-    const u64 seed = static_cast<u64>(shifted_tile) +
-                          static_cast<u64>(safe_height) * 36ull +
-                          static_cast<u64>(loc) * 36ull * 7ull;
+    const u64 seed = static_cast<u64>(shifted_tile) + static_cast<u64>(safe_height) * 36ull +
+                     static_cast<u64>(loc) * 36ull * 7ull;
     return split_mix64(seed);
 }
 
@@ -323,8 +320,7 @@ struct Board {
             queen_placed[color_index(current_color)] = true;
 
         const usize color_i = color_index(current_color);
-        const usize bug_i =
-            static_cast<usize>(static_cast<u8>(get_tile_bug(action.tile)) - 1u);
+        const usize bug_i = static_cast<usize>(static_cast<u8>(get_tile_bug(action.tile)) - 1u);
         placeable_tiles[color_i][bug_i] = next_bug_num(action.tile);
         return true;
     }
@@ -371,8 +367,7 @@ struct Board {
         }
 
         const u8 old_height = get_tile_height(moving_tile);
-        const u8 new_height =
-            static_cast<u8>(std::min<usize>(underworld_sizes[idx_to] + 1, 3u));
+        const u8 new_height = static_cast<u8>(std::min<usize>(underworld_sizes[idx_to] + 1, 3u));
         moving_tile = static_cast<u8>((moving_tile - old_height) + new_height);
 
         set_tile_on_board(action.to, moving_tile);
@@ -394,8 +389,7 @@ struct Board {
         }
 
         const usize color_i = color_index(get_tile_color(action.tile));
-        const usize bug_i =
-            static_cast<usize>(static_cast<u8>(get_tile_bug(action.tile)) - 1u);
+        const usize bug_i = static_cast<usize>(static_cast<u8>(get_tile_bug(action.tile)) - 1u);
         placeable_tiles[color_i][bug_i] = action.tile;
     }
 
@@ -420,7 +414,7 @@ struct Board {
         if (get_tile_height(moving_tile) > 1u) {
             if (underworld_sizes[idx_to] > 0) {
                 const u8 released_tile = underworld[idx_to][--underworld_sizes[idx_to]];
-                underworld[idx_to][underworld_sizes[idx_to]] = 0;
+                underworld[idx_to][underworld_sizes[idx_to]] = EMPTY_TILE;
                 set_tile_on_board(action.to, released_tile);
                 set_loc(released_tile, action.to);
             } else {
@@ -431,8 +425,7 @@ struct Board {
         }
 
         const u8 old_height = static_cast<u8>(get_tile_height(moving_tile) - 1u);
-        const u8 new_height =
-            static_cast<u8>(std::min<usize>(underworld_sizes[idx_from], 3u));
+        const u8 new_height = static_cast<u8>(std::min<usize>(underworld_sizes[idx_from], 3u));
         moving_tile = static_cast<u8>(moving_tile + new_height - old_height);
 
         set_tile_on_board(action.from, moving_tile);
@@ -629,8 +622,7 @@ struct Board {
             }
 
             if (get_tile_height(moved_tile) > 1u) {
-                const u8 covered_tile =
-                    underworld[moving_idx][underworld_sizes[moving_idx] - 1u];
+                const u8 covered_tile = underworld[moving_idx][underworld_sizes[moving_idx] - 1u];
                 // This is like a color tile was removed at the moving loc.
                 toggle_tile_on_hex_set(get_tile_color(covered_tile), moving_loc);
             } else {
@@ -729,8 +721,7 @@ struct Board {
                 continue;
 
             const int under_height = static_cast<int>(underworld_sizes[static_cast<usize>(loc)]);
-            const u8 tile_without_height =
-                static_cast<u8>(tile & static_cast<u8>(~HEIGHT_MASK));
+            const u8 tile_without_height = static_cast<u8>(tile & static_cast<u8>(~HEIGHT_MASK));
             hash ^= detail::piece_hash_value(tile_without_height, loc, under_height);
             location_hash ^= detail::location_hash_value(loc);
         }

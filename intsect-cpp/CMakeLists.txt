@@ -64,6 +64,16 @@ FetchContent_Declare(spdlog
   GIT_REPOSITORY https://github.com/gabime/spdlog.git
   GIT_TAG v1.15.3)
 FetchContent_MakeAvailable(spdlog)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+  target_compile_options(spdlog PRIVATE
+    $<$<CONFIG:Debug>:-fno-omit-frame-pointer>
+    $<$<CONFIG:Debug>:-fsanitize=address>
+    $<$<CONFIG:Debug>:-fsanitize=undefined>
+    $<$<CONFIG:Debug>:-fsanitize-trap=undefined>)
+elseif(MSVC)
+  target_compile_options(spdlog PRIVATE
+    $<$<CONFIG:Debug>:/fsanitize=address>)
+endif()
 
 add_subdirectory(intsect-engine)
 add_subdirectory(intsect-cli)

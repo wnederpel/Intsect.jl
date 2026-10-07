@@ -25,14 +25,14 @@ void run_perft_diff_case(const std::string& position, int depth) {
 
 } // namespace
 
-TEST_CASE("perft diff: diff test 1") {
+TEST_CASE("perft diff: diff test 1" * doctest::test_suite("perft")) {
     run_perft_diff_case(
         "Base+MLP;InProgress;white[10];wP;bM wP-;wQ /wP;bQ bM/;wQ wP\\;bA1 bQ\\;wQ -bQ;bA2 "
         "bQ/;wQ -bA2",
         4);
 }
 
-TEST_CASE("perft diff: diff test 2") {
+TEST_CASE("perft diff: diff test 2" * doctest::test_suite("perft")) {
     run_perft_diff_case(
         "Base+MLP;InProgress;white[5];wL;bL wL\\;wM \\wL;bM bL\\;wA1 /wM;bA1 /bL;wQ "
         "wM/;bQ bM-;wA2 wQ\\;bA2 bA1\\;wA2 /bA2;bA1 /wA1;wB1 wQ\\;bP bA2-;wM wQ;bA1 "
@@ -40,7 +40,7 @@ TEST_CASE("perft diff: diff test 2") {
         4);
 }
 
-TEST_CASE("perft diff: diff test 3") {
+TEST_CASE("perft diff: diff test 3" * doctest::test_suite("perft")) {
     run_perft_diff_case(
         "Base+MLP;InProgress;white[5];wL;bL wL\\;wM \\wL;bM bL\\;wA1 /wM;bA1 /bL;wQ "
         "wM/;bQ bM-;wA2 wQ\\;bA2 bA1\\;wA2 /bA2;bA1 /wA1;wB1 wQ\\;bP bA2-;wM wQ;bA1 "
@@ -48,7 +48,7 @@ TEST_CASE("perft diff: diff test 3") {
         4);
 }
 
-TEST_CASE("perft diff: diff test 4") {
+TEST_CASE("perft diff: diff test 4" * doctest::test_suite("perft")) {
     run_perft_diff_case(
         "Base+MLP;InProgress;white[5];wL;bL wL\\;wM \\wL;bM bL\\;wA1 /wM;bA1 /bL;wQ "
         "wM/;bQ bM-;wA2 wQ\\;bA2 bA1\\;wA2 /bA2;bA1 /wA1;wB1 wQ\\;bP bA2-;wM wQ;bA1 "
@@ -56,7 +56,7 @@ TEST_CASE("perft diff: diff test 4") {
         4);
 }
 
-TEST_CASE("perft diff: diff test 5") {
+TEST_CASE("perft diff: diff test 5" * doctest::test_suite("perft")) {
     run_perft_diff_case(
         "Base+MLP;InProgress;white[11];wB1;bS1 wB1-;wQ /wB1;bQ bS1/;wG1 -wB1;bG1 bS1-;wM "
         "-wQ;bM bQ-;wP /wQ;bP bQ/;wL -wG1;bL bG1-;wA1 wQ\\;bB1 \\bQ;wS1 wA1-;bA1 "
@@ -64,7 +64,7 @@ TEST_CASE("perft diff: diff test 5") {
         4);
 }
 
-TEST_CASE("perft diff: diff test 6") {
+TEST_CASE("perft diff: diff test 6" * doctest::test_suite("perft")) {
     run_perft_diff_case(
         "Base+MLP;InProgress;White[10];wS1;bS1 wS1-;wQ -wS1;bQ bS1\\;wB1 -wQ;bB1 bQ-;wB1 "
         "wQ;bA1 bS1-;wM -wB1;bP bA1-;wL \\wB1;bL bP-;wP \\wL;bM bL-;wA1 -wP;bG1 "
@@ -73,14 +73,14 @@ TEST_CASE("perft diff: diff test 6") {
         4);
 }
 
-TEST_CASE("perft diff: diff test 7") {
+TEST_CASE("perft diff: diff test 7" * doctest::test_suite("perft")) {
     run_perft_diff_case("Base+MLP;InProgress;White[10];wA1;bA1 wA1-;wQ -wA1;bQ bA1-;wB1 /wA1;bB1 "
                         "bA1\\;wB2 \\wA1;bB2 bA1/;wB1 wA1;bB1 bA1;wB2 wB1;bG1 bB1\\;wB2 bB1;bB2 "
                         "wB2;wB1 bB2;bA2 bQ-;wL wQ/;bL /bG1;wA2 -wQ;bA3 bQ/;wB1 bQ",
                         4);
 }
 
-TEST_CASE("perft diff: diff test 8") {
+TEST_CASE("perft diff: diff test 8" * doctest::test_suite("perft")) {
     run_perft_diff_case(
         "Base+MLP;InProgress;White[10];wA1;bA1 wA1-;wQ -wA1;bQ bA1-;wB1 wQ\\;bB1 "
         "bA1\\;wB2 \\wA1;bB2 \\bQ;wB1 wA1;bB1 bA1;wB2 wB1;bG1 bB1\\;wB2 bB1;bB2 "
@@ -89,7 +89,7 @@ TEST_CASE("perft diff: diff test 8") {
         4);
 }
 
-TEST_CASE("perft diff: diff test 9") {
+TEST_CASE("perft diff: diff test 9" * doctest::test_suite("perft")) {
     run_perft_diff_case(
         "Base+MLP;InProgress;white[5];wL;bL wL\\;wM \\wL;bM bL\\;wA1 /wM;bA1 /bL;wQ "
         "wM/;bQ bM-;wA2 wQ\\;bA2 bA1\\;wA2 /bA2;bA1 /wA1;wB1 wQ\\;bP bA2-;wM wB1\\;bB1 "
@@ -97,7 +97,7 @@ TEST_CASE("perft diff: diff test 9") {
         4);
 }
 
-TEST_CASE("perft diff: diff test 10 - draws") {
+TEST_CASE("perft diff: diff test 10 - draws" * doctest::test_suite("perft")) {
     run_perft_diff_case(
         "Base+MLP;InProgress;white[5];wL;bL wL\\;wM \\wL;bM bL\\;wA1 /wM;bA1 /bL;wQ "
         "wM/;bQ bM-;wA2 wQ\\;bA2 bA1\\;wA2 /bA2;bA1 /wA1;wB1 wQ\\;bP bA2-;wM wB1\\;bB1 "
