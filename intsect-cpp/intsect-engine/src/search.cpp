@@ -9,7 +9,6 @@
 
 #include <chrono>
 #include <cmath>
-#include <cstddef>
 #include <spdlog/spdlog.h>
 
 namespace intsect {
@@ -115,7 +114,7 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
 
 Action iterative_deepening(Board& board, float time_limit_s) {
     Action best_action = Action();
-    float best_score = -INFINITY;
+    [[maybe_unused]] float best_score = -INFINITY;
     const auto deadline = std::chrono::steady_clock::now() +
                           std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                               std::chrono::duration<float>(time_limit_s));

@@ -73,6 +73,19 @@ Or run from the build folder with failure output enabled:
 ctest --test-dir build/debug --output-on-failure
 ```
 
+The perft diff parity tests invoke the oracle repeatedly, so exclude them from
+the regular CTest run with the `perft` label:
+
+```powershell
+ctest --test-dir build/debug -LE perft --output-on-failure
+```
+
+Run only the perft diff parity tests with:
+
+```powershell
+ctest --test-dir build/debug -L perft --output-on-failure
+```
+
 ## Release Build (optional)
 
 ```powershell

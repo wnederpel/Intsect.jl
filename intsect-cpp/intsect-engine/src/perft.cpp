@@ -14,7 +14,7 @@ namespace intsect {
 
 namespace {
 
-std::string format_with_thousands_sep(usize value) {
+[[maybe_unused]] std::string format_with_thousands_sep(usize value) {
     std::string digits = std::to_string(value);
     const int insert_from = static_cast<int>(digits.size()) - 3;
     for (int i = insert_from; i > 0; i -= 3) {
@@ -80,7 +80,7 @@ void perft_with_output(Board& board, int depth) {
         const double seconds = std::chrono::duration<double>(elapsed).count();
         const double mega_nodes_per_second =
             (seconds > 0.0) ? static_cast<double>(result) / seconds / 1000000.0 : 0.0;
-        const usize knps_rounded = static_cast<usize>(mega_nodes_per_second + 0.5);
+        [[maybe_unused]] const usize knps_rounded = static_cast<usize>(mega_nodes_per_second + 0.5);
 
         SPDLOG_INFO("perft({}) = {}\n    time = {} s, speed = {} MN/S", i,
                     format_with_thousands_sep(result), seconds,

@@ -2,8 +2,6 @@
 
 #include "misc.hpp"
 
-#include <cstdint>
-
 namespace intsect {
 
 // Grid layout.
