@@ -55,7 +55,7 @@ TEST_CASE("Move generation first placement ordering matches Julia") {
                                               Bug::MOSQUITO};
 
     for (size_t i = 0; i < actions.size(); ++i) {
-        CHECK(actions[i].kind == ActionKind::Placement);
+        CHECK(actions[i].kind == ActionKind::PLACEMENT);
         CHECK(actions[i].to == MID);
         CHECK(get_tile_color(actions[i].tile) == Color::White);
         CHECK(get_tile_bug(actions[i].tile) == expected_bugs[i]);
@@ -70,7 +70,7 @@ TEST_CASE("Move generation first move cannot place queen") {
 
     const uint8_t wq = tile_from_info(Color::White, Bug::QUEEN, 0);
     for (const Action& action : actions) {
-        CHECK(action.kind == ActionKind::Placement);
+        CHECK(action.kind == ActionKind::PLACEMENT);
         CHECK(action.to == MID);
         CHECK(action.tile != wq);
     }
@@ -91,7 +91,7 @@ TEST_CASE("Move generation second placement ordering matches Julia") {
     for (size_t dir_i = 0; dir_i < 6; ++dir_i) {
         for (size_t tile_i = 0; tile_i < 7; ++tile_i) {
             const size_t idx = dir_i * 7 + tile_i;
-            CHECK(actions[idx].kind == ActionKind::Placement);
+            CHECK(actions[idx].kind == ActionKind::PLACEMENT);
             CHECK(actions[idx].to == neighs[dir_i]);
             CHECK(get_tile_color(actions[idx].tile) == Color::Black);
             CHECK(get_tile_bug(actions[idx].tile) == expected_bugs[tile_i]);
@@ -117,7 +117,7 @@ TEST_CASE("Move generation queen placement rule on turn 4") {
     REQUIRE(!actions.empty());
 
     for (const Action& action : actions) {
-        CHECK(action.kind == ActionKind::Placement);
+        CHECK(action.kind == ActionKind::PLACEMENT);
         CHECK(action.tile == wq);
     }
 }
@@ -141,7 +141,7 @@ TEST_CASE("Move generation black queen placement rule on turn 4") {
     REQUIRE(!actions.empty());
 
     for (const Action& action : actions) {
-        CHECK(action.kind == ActionKind::Placement);
+        CHECK(action.kind == ActionKind::PLACEMENT);
         CHECK(action.tile == bq);
     }
 }
@@ -155,7 +155,7 @@ TEST_CASE("Move generation second player's first move cannot place queen") {
 
     const uint8_t bq = tile_from_info(Color::Black, Bug::QUEEN, 0);
     for (const Action& action : actions) {
-        CHECK(action.kind == ActionKind::Placement);
+        CHECK(action.kind == ActionKind::PLACEMENT);
         CHECK(action.tile != bq);
     }
 }
@@ -421,7 +421,7 @@ TEST_CASE("Move generation no movement actions before queen is placed") {
     const std::vector<Action> actions = get_valid_actions(board);
     REQUIRE(!actions.empty());
     for (const Action& action : actions)
-        CHECK(action.kind == ActionKind::Placement);
+        CHECK(action.kind == ActionKind::PLACEMENT);
 }
 
 TEST_CASE("Move generation ant movement wraps around board edges") {
@@ -501,8 +501,8 @@ TEST_CASE("Move generation mosquito on top only has beetle-like moves") {
         if (action.from != wM_loc)
             continue;
         ++mosquito_action_count;
-        const bool is_move = action.kind == ActionKind::Move;
-        const bool is_climb = action.kind == ActionKind::Climb;
+        const bool is_move = action.kind == ActionKind::MOVE;
+        const bool is_climb = action.kind == ActionKind::CLIMB;
         if (!is_move)
             CHECK(is_climb);
         CHECK(std::find(neighs.begin(), neighs.end(), action.to) != neighs.end());
@@ -540,7 +540,7 @@ TEST_CASE("Move generation valid-actions: only the first bug of a kind can be pl
     const std::vector<Action> actions = get_valid_actions(board);
     CHECK(actions.size() == 42);
     CHECK(std::count_if(actions.begin(), actions.end(),
-                        [](const Action& a) { return a.kind == ActionKind::Placement; }) == 42);
+                        [](const Action& a) { return a.kind == ActionKind::PLACEMENT; }) == 42);
 }
 
 TEST_CASE(
@@ -565,7 +565,7 @@ TEST_CASE(
     const std::vector<Action> actions = get_valid_actions(board);
     const size_t moved_piece_moves =
         static_cast<size_t>(std::count_if(actions.begin(), actions.end(), [&](const Action& a) {
-            return (a.kind == ActionKind::Move || a.kind == ActionKind::Climb) && a.from == bA1_loc;
+            return (a.kind == ActionKind::MOVE || a.kind == ActionKind::CLIMB) && a.from == bA1_loc;
         }));
     CHECK(moved_piece_moves == 0);
 }

@@ -3,6 +3,7 @@ add_executable(intsect-tests
   unit/types_test.cpp
   unit/tile_test.cpp
   unit/action_test.cpp
+  unit/transposition_table_test.cpp
   unit/hex_set_test.cpp
   unit/board_state_test.cpp
   unit/move_generation_test.cpp

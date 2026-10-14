@@ -7,6 +7,9 @@ namespace intsect {
 // Grid layout.
 // The board is a wrapping toroidal grid; every position is numbered 0..255.
 
+// TODO: This should be increased a bit, bc each side has 14 tiles in total, so a line of length 28
+// can be formed, so we need a board of size 30x30. 32x32 might feel more natural but it's just not
+// necessary. Smaller is still better for visualization
 inline constexpr int ROW_SIZE = 16;
 inline constexpr int GRID_SIZE = ROW_SIZE * ROW_SIZE;       // 256
 inline constexpr int MID = (ROW_SIZE + 1) * (ROW_SIZE / 2); // 136

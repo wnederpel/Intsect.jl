@@ -8,6 +8,7 @@
 #include "intsect/move_generation.hpp"
 #include "intsect/perft.hpp"
 #include "intsect/search.hpp"
+#include "intsect/transposition_table.hpp"
 #include "intsect/types.hpp"
 #include "intsect/version.hpp"
 
@@ -31,6 +32,7 @@ using intsect::Variant;
 
 struct EngineState {
     std::optional<Board> board; // nullopt until newgame is called
+    intsect::TranspositionTable transposition_table{64};
     Variant variant = Variant::MLP;
     std::vector<std::string> move_history;
 
@@ -38,6 +40,7 @@ struct EngineState {
         variant = v;
         board.emplace(v);
         move_history.clear();
+        transposition_table.clear();
     }
 
     [[nodiscard]] bool has_game() const noexcept {
@@ -157,7 +160,7 @@ void cmd_perft(EngineState& state, int depth) {
 }
 
 void cmd_bestmove(EngineState& state, float time_limit_s) {
-    Action action = get_best_action(state.board.value(), time_limit_s);
+    Action action = get_best_action(state.board.value(), time_limit_s, state.transposition_table);
     std::string action_string = intsect::move_string_from_action(state.board.value(), action);
     std::cout << action_string << "\n";
     std::cout << "ok\n";

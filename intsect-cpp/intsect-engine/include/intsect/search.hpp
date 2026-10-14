@@ -1,4 +1,5 @@
 #include "intsect/board.hpp"
+#include "transposition_table.hpp"
 
 namespace intsect {
 
@@ -13,10 +14,10 @@ struct SearchVariables {
     float beta;
 };
 
-Action get_best_action(Board& board, float time_limit_s);
+Action get_best_action(Board& board, float time_limit_s, TranspositionTable& TT);
 
-Action timed_iterative_deepening(Board& board, float time_limit_s);
+Action timed_iterative_deepening(Board& board, float time_limit_s, TranspositionTable& TT);
 
-Action iterative_deepening(Board& board, float time_limit_s);
+Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable& TT);
 
 } // namespace intsect

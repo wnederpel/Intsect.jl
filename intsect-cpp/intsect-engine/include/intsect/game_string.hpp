@@ -129,13 +129,13 @@ inline std::string move_string_goal(const Board& board, int goal_loc,
 
 inline std::string move_string_from_action(const Board& board, const Action& action) {
     switch (action.kind) {
-    case ActionKind::Placement:
+    case ActionKind::PLACEMENT:
         return tile_name(action.tile) + move_string_goal(board, action.to);
-    case ActionKind::Move: {
+    case ActionKind::MOVE: {
         const u8 moving_tile = board.get_tile_on_board(action.from);
         return tile_name(moving_tile) + move_string_goal(board, action.to, action.from);
     }
-    case ActionKind::Climb: {
+    case ActionKind::CLIMB: {
         const u8 moving_tile = board.get_tile_on_board(action.from);
         const u8 goal_tile = board.get_tile_on_board(action.to);
         if (goal_tile != EMPTY_TILE) {
@@ -144,7 +144,7 @@ inline std::string move_string_from_action(const Board& board, const Action& act
         }
         return tile_name(moving_tile) + move_string_goal(board, action.to, action.from);
     }
-    case ActionKind::Pass:
+    case ActionKind::PASS:
         return "pass";
     }
     return "pass"; // unreachable

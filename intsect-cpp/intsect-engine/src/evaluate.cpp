@@ -8,8 +8,6 @@
 
 namespace intsect {
 
-namespace {
-
 [[nodiscard]] inline usize color_index(Color c) noexcept {
     return static_cast<usize>(static_cast<u8>(c) - 1u);
 }
@@ -160,9 +158,8 @@ namespace {
 
     const u8 ant_tile = placeable[static_cast<usize>(Bug::ANT) - 1u];
     if (ant_tile != EMPTY_TILE) {
-        const int in_hand =
-            static_cast<int>(MAX_BUG_NUMS[static_cast<usize>(Bug::ANT) - 1u]) -
-            static_cast<int>(get_tile_bug_num(ant_tile)) + 1;
+        const int in_hand = static_cast<int>(MAX_BUG_NUMS[static_cast<usize>(Bug::ANT) - 1u]) -
+                            static_cast<int>(get_tile_bug_num(ant_tile)) + 1;
         const float ramp = std::min(ply / 10.0F, 2.0F);
         penalty -= static_cast<float>(in_hand) * ramp * 0.5F;
     }
@@ -181,26 +178,23 @@ namespace {
 
     const u8 beetle_tile = placeable[static_cast<usize>(Bug::BEETLE) - 1u];
     if (beetle_tile != EMPTY_TILE) {
-        const int in_hand =
-            static_cast<int>(MAX_BUG_NUMS[static_cast<usize>(Bug::BEETLE) - 1u]) -
-            static_cast<int>(get_tile_bug_num(beetle_tile)) + 1;
+        const int in_hand = static_cast<int>(MAX_BUG_NUMS[static_cast<usize>(Bug::BEETLE) - 1u]) -
+                            static_cast<int>(get_tile_bug_num(beetle_tile)) + 1;
         const float ramp = std::clamp((ply - 16.0F) / 10.0F, 0.0F, 1.5F);
         penalty -= static_cast<float>(in_hand) * ramp * 0.4F;
     }
     return penalty;
 }
 
-} // namespace
-
-float evaluate_board(Board& board) {
+i16 evaluate_board(Board& board) {
     if (board.gameover) {
         if (board.victor == board.current_color) {
-            return INFINITY;
+            return MAX_SCORE;
         }
         if (board.victor == Color::Draw) {
             return 0.0F;
         }
-        return -INFINITY;
+        return MIN_SCORE;
     }
 
     float score = 0.0F;
@@ -226,7 +220,7 @@ float evaluate_board(Board& board) {
         score *= -1.0F;
     }
 
-    return score;
+    return static_cast<i16>(std::lround(score * 100));
 }
 
 } // namespace intsect
