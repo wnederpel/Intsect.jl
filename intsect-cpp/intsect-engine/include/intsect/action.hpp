@@ -4,7 +4,7 @@
 
 namespace intsect {
 
-enum class ActionKind : u8 { Move, Climb, Placement, Pass };
+enum class ActionKind : u8 { MOVE, CLIMB, PLACEMENT, PASS };
 
 struct Action {
 
@@ -12,7 +12,7 @@ struct Action {
     static constexpr int LOCATION_SIGN_BIT = 1 << 10;
     static constexpr int LOCATION_RANGE = 1 << 11;
 
-    ActionKind kind = ActionKind::Pass;
+    ActionKind kind = ActionKind::PASS;
     int from = INVALID_LOC;
     int to = INVALID_LOC;
     u8 tile = 0;
@@ -50,19 +50,23 @@ struct Action {
     }
 
     [[nodiscard]] static Action make_move(int from, int to) noexcept {
-        return {ActionKind::Move, from, to, 0};
+        return {ActionKind::MOVE, from, to, 0};
     }
     [[nodiscard]] static Action make_climb(int from, int to) noexcept {
-        return {ActionKind::Climb, from, to, 0};
+        return {ActionKind::CLIMB, from, to, 0};
     }
     [[nodiscard]] static Action make_placement(int to, u8 tile) noexcept {
-        return {ActionKind::Placement, NOT_PLACED, to, tile};
+        return {ActionKind::PLACEMENT, NOT_PLACED, to, tile};
     }
     [[nodiscard]] static Action make_pass() noexcept {
-        return {ActionKind::Pass, INVALID_LOC, INVALID_LOC, 0};
+        return {ActionKind::PASS, INVALID_LOC, INVALID_LOC, 0};
     }
 
     bool operator==(const Action&) const = default;
 };
+
+inline bool is_pass_compact(u32 action) {
+    return static_cast<ActionKind>(static_cast<u64>(action) & ((1 << 2) - 1)) == ActionKind::PASS;
+}
 
 } // namespace intsect

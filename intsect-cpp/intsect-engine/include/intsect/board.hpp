@@ -224,16 +224,16 @@ struct Board {
     bool do_action(const Action& action) {
         bool applied = false;
         switch (action.kind) {
-        case ActionKind::Placement:
+        case ActionKind::PLACEMENT:
             applied = do_placement(action);
             break;
-        case ActionKind::Move:
+        case ActionKind::MOVE:
             applied = do_move(action);
             break;
-        case ActionKind::Climb:
+        case ActionKind::CLIMB:
             applied = do_climb(action);
             break;
-        case ActionKind::Pass:
+        case ActionKind::PASS:
             applied = do_pass(action);
             break;
         }
@@ -256,16 +256,16 @@ struct Board {
         hash_history[static_cast<usize>(ply) - 2u] = 0;
 
         switch (action.kind) {
-        case ActionKind::Placement:
+        case ActionKind::PLACEMENT:
             undo_placement(action);
             break;
-        case ActionKind::Move:
+        case ActionKind::MOVE:
             undo_move(action);
             break;
-        case ActionKind::Climb:
+        case ActionKind::CLIMB:
             undo_climb(action);
             break;
-        case ActionKind::Pass:
+        case ActionKind::PASS:
             undo_pass(action);
             break;
         }
@@ -489,13 +489,13 @@ struct Board {
         // Climb uses underworld heights as they stand post-move.
 
         switch (action.kind) {
-        case ActionKind::Placement:
+        case ActionKind::PLACEMENT:
             // This assumes the color is not yet changed.
             toggle_tile_on_hex_set(current_color, action.to);
             xor_piece_hash(tile_without_height(action.tile), action.to, 0);
             xor_location_hash(action.to);
             break;
-        case ActionKind::Move: {
+        case ActionKind::MOVE: {
             // This is not necessarily the current color, because the pillbug can move other pieces.
             const u8 moved_tile = get_tile_on_board(action.to);
             const Color moved_color = get_tile_color(moved_tile);
@@ -511,7 +511,7 @@ struct Board {
             xor_location_hash(action.from);
             break;
         }
-        case ActionKind::Climb: {
+        case ActionKind::CLIMB: {
             const usize from_idx = static_cast<usize>(action.from);
             const usize to_idx = static_cast<usize>(action.to);
             const u8 opened_tile = get_tile_on_board(action.from);
@@ -550,7 +550,7 @@ struct Board {
             xor_piece_hash(moved_tile_no_height, action.from, old_from_underworld_height);
             break;
         }
-        case ActionKind::Pass:
+        case ActionKind::PASS:
             break;
         }
     }
@@ -570,14 +570,14 @@ struct Board {
         };
 
         switch (action.kind) {
-        case ActionKind::Placement:
+        case ActionKind::PLACEMENT:
             // This assumes the color is already back at the color that made the change.
             toggle_tile_on_hex_set(current_color, action.to);
             xor_piece_hash(tile_without_height(action.tile), action.to, 0);
             xor_location_hash(action.to);
             break;
 
-        case ActionKind::Move: {
+        case ActionKind::MOVE: {
             const int goal_loc = action.to;
             const int moving_loc = action.from;
 
@@ -598,7 +598,7 @@ struct Board {
             break;
         }
 
-        case ActionKind::Climb: {
+        case ActionKind::CLIMB: {
             const int goal_loc = action.to;
             const int moving_loc = action.from;
             const usize goal_idx = static_cast<usize>(goal_loc);
@@ -641,7 +641,7 @@ struct Board {
             break;
         }
 
-        case ActionKind::Pass:
+        case ActionKind::PASS:
             break;
         }
     }

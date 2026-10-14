@@ -1,25 +1,29 @@
 
 #include "intsect/search.hpp"
 
+#include "intsect/action.hpp"
 #include "intsect/action_debug_string.hpp"
 #include "intsect/board.hpp"
 #include "intsect/board_visualization.hpp"
 #include "intsect/evaluate.hpp"
 #include "intsect/move_generation.hpp"
+#include "intsect/transposition_table.hpp"
+#include "intsect/types.hpp"
 
 #include <chrono>
 #include <cmath>
+#include <float.h>
 #include <spdlog/spdlog.h>
 
 namespace intsect {
 
-Action get_best_action(Board& board, float time_limit_s) {
-    return timed_iterative_deepening(board, time_limit_s);
+Action get_best_action(Board& board, float time_limit_s, TranspositionTable& TT) {
+    return timed_iterative_deepening(board, time_limit_s, TT);
 }
 
-Action timed_iterative_deepening(Board& board, float time_limit_s) {
+Action timed_iterative_deepening(Board& board, float time_limit_s, TranspositionTable& TT) {
     const float safe_time_limit_s = (time_limit_s > 0.0F) ? time_limit_s : 0.0F;
-    return iterative_deepening(board, safe_time_limit_s);
+    return iterative_deepening(board, safe_time_limit_s, TT);
 }
 
 struct ActionBuffers {
@@ -31,6 +35,7 @@ struct ActionBuffers {
 struct MinimaxSharedData {
     std::chrono::steady_clock::time_point deadline;
     std::vector<std::array<Action, VALID_BUFFER_SIZE>> action_buffers;
+    TranspositionTable& TT;
 
     bool times_up = false;
 };
@@ -38,13 +43,15 @@ struct MinimaxSharedData {
 struct MinimaxData {
     int depth_to_go;
     usize search_depth;
-    float alpha = -INFINITY;
-    float beta = INFINITY;
+    // not truly pv, but the first node that was tried from it's parent
+    bool is_pv;
+    i16 alpha = MIN_SCORE;
+    i16 beta = MAX_SCORE;
 };
 
 struct MinimaxOutput {
     Action best_action;
-    float best_score;
+    i16 best_score;
 };
 
 bool times_up(std::chrono::time_point<std::chrono::steady_clock> deadline) {
@@ -56,7 +63,34 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         return MinimaxOutput{Action(), evaluate_board(board)};
     }
 
-    float score_this_lvl = -INFINITY;
+    u64 curr_hash = board.full_hash();
+    ProbeResult res = shared_data.TT.probe(curr_hash);
+    Action TTaction = Action();
+    // if the hash was not found we don't care, but we can overwrite at the end of the function
+    if (res.hit) {
+        TTaction = res.data.action;
+        // if the hit was deep enough then we can use the score for a direct result or alpha/beta
+        // update, depending on the bound type
+        if (res.data.depth >= d.depth_to_go) {
+            if (res.data.bound == Bound::EXACT) {
+                return {.best_action = res.data.action, .best_score = res.data.score};
+            } else if (res.data.bound == Bound::UPPER_BOUND) {
+                if (res.data.score < d.beta) {
+                    d.beta = res.data.score;
+                }
+            } else if (res.data.bound == Bound::LOWER_BOUND) {
+                if (res.data.score > d.alpha) {
+                    d.alpha = res.data.score;
+                }
+            }
+            // since we updated alpha, we may be able to return early
+            if (d.alpha >= d.beta) {
+                return {.best_action = res.data.action, .best_score = res.data.score};
+            }
+        }
+    }
+
+    i16 score_this_lvl = MIN_SCORE;
     Action best_action_this_lvl = Action();
     auto& buffer = shared_data.action_buffers[d.search_depth];
 
@@ -67,10 +101,38 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         }
     }
 
-    get_valid_actions_into(board, buffer);
+    i16 starting_alpha = d.alpha;
+
     const usize action_count = board.action_index;
-    for (usize action_i = 0; action_i < action_count; action_i++) {
-        Action action = buffer[action_i];
+    bool has_legal_TTaction = false;
+    if (res.hit && TTaction.kind != ActionKind::PASS) {
+        for (usize action_i = 0; action_i < action_count; action_i++) {
+            if (buffer[action_i] == TTaction) {
+                has_legal_TTaction = true;
+                break;
+            }
+        }
+    }
+    bool moves_generated = false;
+    bool first_searched_action = true;
+    for (int action_i = -1; action_i < int(action_count); action_i++) {
+        Action action;
+        if (action_i == -1) {
+            if (!has_legal_TTaction) {
+                continue;
+            }
+            action = TTaction;
+        } else {
+            if (!moves_generated) {
+                get_valid_actions_into(board, buffer);
+                moves_generated = true;
+            }
+            action = buffer[usize(action_i)];
+            if (has_legal_TTaction && action == TTaction) {
+                continue;
+            }
+        }
+
         if (!board.do_action(action)) {
             SPDLOG_DEBUG("err: unable to do action {}", action_debug_string(action));
             print_board_visual(board);
@@ -78,13 +140,14 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         }
 
         MinimaxData new_data = d;
-        new_data.alpha = -d.beta;
-        new_data.beta = -d.alpha;
+        new_data.alpha = -1 * d.beta;
+        new_data.beta = -1 * d.alpha;
         new_data.depth_to_go -= 1;
+        new_data.is_pv = d.is_pv && first_searched_action;
         new_data.search_depth += 1;
-        // multiply minimax return and switch alpha/beta around because minimax computes score for
-        // the current player (and the current player just switched bc of do action)
-        float new_score = -minimax(board, new_data, shared_data).best_score;
+        // multiply minimax return and switch alpha/beta around because minimax computes score
+        // for the current player (and the current player just switched bc of do action)
+        i16 new_score = -1 * minimax(board, new_data, shared_data).best_score;
 
         if (!board.undo()) {
             shared_data.times_up = true;
@@ -93,6 +156,7 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
             break;
         }
 
+        first_searched_action = false;
         if (new_score >= score_this_lvl) {
             score_this_lvl = new_score;
             best_action_this_lvl = action;
@@ -106,36 +170,61 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
             break;
         }
         if (shared_data.times_up) {
-            break;
+            // Just return directly, if we'd break there would be a TT write.
+            return MinimaxOutput{best_action_this_lvl, score_this_lvl};
         }
     }
+    Bound bound;
+    if (score_this_lvl <= starting_alpha) {
+        bound = Bound::UPPER_BOUND;
+    } else if (score_this_lvl >= d.beta) {
+        bound = Bound::LOWER_BOUND;
+    } else {
+        bound = Bound::EXACT;
+    }
+    res.entry.overwrite_if_better(
+        TTData{
+            .action = best_action_this_lvl,
+            .key = u16(curr_hash >> (64 - 16)),
+            .score = score_this_lvl,
+            .depth = u8(d.depth_to_go),
+            .generation = shared_data.TT.generation,
+            .bound = bound,
+            .pv = d.is_pv,
+        },
+        shared_data.TT.generation);
     return MinimaxOutput{best_action_this_lvl, score_this_lvl};
 }
 
-Action iterative_deepening(Board& board, float time_limit_s) {
-    Action best_action = Action();
-    [[maybe_unused]] float best_score = -INFINITY;
+Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable& TT) {
+    TT.new_search();
     const auto deadline = std::chrono::steady_clock::now() +
                           std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                               std::chrono::duration<float>(time_limit_s));
 
+    Action best_action = Action();
+    i16 best_score = MIN_SCORE;
+
     MinimaxSharedData shared_data = MinimaxSharedData{
         .deadline = deadline,
         .action_buffers = std::vector<std::array<Action, VALID_BUFFER_SIZE>>(100),
+        .TT = TT,
     };
     for (int depth = 1; true; depth++) {
-        SPDLOG_INFO("iterative deepening {}, best action {}, best_score {}", depth,
-                    action_debug_string(best_action), best_score);
 
         MinimaxData data = MinimaxData{
             .depth_to_go = depth,
             .search_depth = 0u,
+            .is_pv = true,
         };
 
         auto output = minimax(board, data, shared_data);
 
         best_action = output.best_action;
         best_score = output.best_score;
+
+        SPDLOG_INFO("iterative deepening {}, best action {}, best_score {}", depth,
+                    action_debug_string(best_action), best_score);
 
         if (shared_data.times_up or times_up(deadline)) {
             break;
@@ -150,6 +239,7 @@ Action iterative_deepening(Board& board, float time_limit_s) {
         std::chrono::duration<double>(std::chrono::steady_clock::now() - deadline).count() +
             time_limit_s);
     SPDLOG_INFO("best action = {}", action_debug_string(best_action));
+    SPDLOG_INFO("transposition table fullness: {:.3f} permille", TT.fullness_permille());
     return best_action;
 }
 
