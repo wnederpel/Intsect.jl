@@ -186,15 +186,15 @@ namespace intsect {
     return penalty;
 }
 
-i16 evaluate_board(Board& board) {
+Value evaluate_board(Board& board) {
     if (board.gameover) {
         if (board.victor == board.current_color) {
-            return MAX_SCORE;
+            return CHECK_MATE;
         }
         if (board.victor == Color::Draw) {
-            return 0.0F;
+            return 0;
         }
-        return MIN_SCORE;
+        return -CHECK_MATE;
     }
 
     float score = 0.0F;
@@ -220,7 +220,7 @@ i16 evaluate_board(Board& board) {
         score *= -1.0F;
     }
 
-    return static_cast<i16>(std::lround(score * 100));
+    return static_cast<Value>(std::lround(score * 100));
 }
 
 } // namespace intsect

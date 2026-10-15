@@ -6,10 +6,11 @@
 
 namespace intsect {
 
-inline constexpr i16 MAX_SCORE = std::numeric_limits<i16>::max();
-inline constexpr i16 MIN_SCORE = -MAX_SCORE;
+inline constexpr Value MAX_SCORE = std::numeric_limits<Value>::max();
+inline constexpr Value MIN_SCORE = -MAX_SCORE;
+inline constexpr Value CHECK_MATE = std::numeric_limits<Value>::max() - 100;
 
 // Initial evaluation heuristic from the side to move.
-i16 evaluate_board(Board& board);
+Value evaluate_board(Board& board);
 
 } // namespace intsect

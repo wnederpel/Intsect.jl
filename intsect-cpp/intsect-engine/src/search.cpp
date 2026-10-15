@@ -6,14 +6,16 @@
 #include "intsect/board.hpp"
 #include "intsect/board_visualization.hpp"
 #include "intsect/evaluate.hpp"
+#include "intsect/game_string.hpp"
 #include "intsect/move_generation.hpp"
 #include "intsect/transposition_table.hpp"
 #include "intsect/types.hpp"
 
+#include <array>
 #include <chrono>
-#include <cmath>
 #include <float.h>
 #include <spdlog/spdlog.h>
+#include <string>
 
 namespace intsect {
 
@@ -25,12 +27,6 @@ Action timed_iterative_deepening(Board& board, float time_limit_s, Transposition
     const float safe_time_limit_s = (time_limit_s > 0.0F) ? time_limit_s : 0.0F;
     return iterative_deepening(board, safe_time_limit_s, TT);
 }
-
-struct ActionBuffers {
-    std::vector<std::array<Action, VALID_BUFFER_SIZE>> action_buffers;
-
-    explicit ActionBuffers(usize max_depth) : action_buffers(max_depth + 1u) {}
-};
 
 struct MinimaxSharedData {
     std::chrono::steady_clock::time_point deadline;
@@ -54,8 +50,74 @@ struct MinimaxOutput {
     i16 best_score;
 };
 
+struct PvStore {
+    std::array<ActionCompact, MAX_SEARCH_DEPTH> table;
+
+    PvStore() {
+        table.fill(Action().to_compact());
+    }
+
+    void clear() {
+        table.fill(Action().to_compact());
+    }
+};
+
 bool times_up(std::chrono::time_point<std::chrono::steady_clock> deadline) {
     return std::chrono::steady_clock::now() >= deadline;
+}
+
+std::string principal_variation_from_tt(Board board, TranspositionTable& TT, bool final_iteration) {
+    std::array<Action, VALID_BUFFER_SIZE> legal_actions{};
+    std::string pv;
+
+    int moves_done = 0;
+
+    for (int ply = 0; ply < MAX_SEARCH_DEPTH && !board.gameover; ++ply) {
+        ProbeResult res = TT.probe(board.full_hash());
+        if (!res.hit) {
+            break;
+        }
+
+        get_valid_actions_into(board, legal_actions);
+        const Action action = res.data.action;
+        bool is_legal = false;
+        for (usize action_i = 0; action_i < board.action_index; ++action_i) {
+            if (legal_actions[action_i] == action) {
+                is_legal = true;
+                break;
+            }
+        }
+        if (!is_legal) {
+            SPDLOG_WARN("stopping PV at ply {}: illegal TT action {}", ply,
+                        action_debug_string(action));
+            break;
+        }
+
+        const std::string move_string = move_string_from_action(board, action);
+        moves_done += 1;
+        if (!board.do_action(action)) {
+            SPDLOG_WARN("stopping PV at ply {}: unable to apply TT action {}", ply,
+                        action_debug_string(action));
+            break;
+        }
+
+        if (!pv.empty()) {
+            pv += " -> ";
+        }
+        pv += move_string;
+    }
+    // The value here should be equal to the final score
+    SPDLOG_INFO("Board value at PV end = {}",
+                evaluate_board(board) - 2 * (moves_done % 2 == 1) * evaluate_board(board));
+    if (final_iteration) {
+        // TODO put this output in a debug statement somehow
+        print_board_visual(board);
+    }
+    for (int i = 0; i < moves_done; i++) {
+        board.undo();
+    }
+
+    return pv.empty() ? "(empty)" : pv;
 }
 
 MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_data) {
@@ -103,7 +165,9 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
 
     i16 starting_alpha = d.alpha;
 
+    get_valid_actions_into(board, buffer);
     const usize action_count = board.action_index;
+
     bool has_legal_TTaction = false;
     if (res.hit && TTaction.kind != ActionKind::PASS) {
         for (usize action_i = 0; action_i < action_count; action_i++) {
@@ -124,7 +188,6 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
             action = TTaction;
         } else {
             if (!moves_generated) {
-                get_valid_actions_into(board, buffer);
                 moves_generated = true;
             }
             action = buffer[usize(action_i)];
@@ -157,7 +220,7 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         }
 
         first_searched_action = false;
-        if (new_score >= score_this_lvl) {
+        if (new_score > score_this_lvl) {
             score_this_lvl = new_score;
             best_action_this_lvl = action;
 
@@ -166,7 +229,7 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
             }
         }
 
-        if (d.beta <= score_this_lvl) {
+        if (d.beta <= d.alpha) {
             break;
         }
         if (shared_data.times_up) {
@@ -207,7 +270,7 @@ Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable&
 
     MinimaxSharedData shared_data = MinimaxSharedData{
         .deadline = deadline,
-        .action_buffers = std::vector<std::array<Action, VALID_BUFFER_SIZE>>(100),
+        .action_buffers = std::vector<std::array<Action, VALID_BUFFER_SIZE>>(MAX_SEARCH_DEPTH),
         .TT = TT,
     };
     for (int depth = 1; true; depth++) {
@@ -223,10 +286,15 @@ Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable&
         best_action = output.best_action;
         best_score = output.best_score;
 
-        SPDLOG_INFO("iterative deepening {}, best action {}, best_score {}", depth,
-                    action_debug_string(best_action), best_score);
-
+        bool final_iteration = false;
         if (shared_data.times_up or times_up(deadline)) {
+            final_iteration = true;
+        }
+        SPDLOG_INFO("iterative deepening {}, best action {}, best_score {}", depth,
+                    move_string_from_action(board, best_action), best_score);
+        SPDLOG_INFO("PV: {}", principal_variation_from_tt(board, TT, final_iteration));
+
+        if (final_iteration) {
             break;
         }
     }
@@ -238,7 +306,7 @@ Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable&
         "thought for {}",
         std::chrono::duration<double>(std::chrono::steady_clock::now() - deadline).count() +
             time_limit_s);
-    SPDLOG_INFO("best action = {}", action_debug_string(best_action));
+    SPDLOG_INFO("best action = {}", move_string_from_action(board, best_action));
     SPDLOG_INFO("transposition table fullness: {:.3f} permille", TT.fullness_permille());
     return best_action;
 }

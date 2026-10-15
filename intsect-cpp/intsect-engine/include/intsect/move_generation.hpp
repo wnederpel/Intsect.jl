@@ -8,6 +8,7 @@
 
 namespace intsect {
 
+inline constexpr int MAX_SEARCH_DEPTH = 100;
 inline constexpr int VALID_BUFFER_SIZE = 400;
 inline constexpr std::array<u8, BUGS_IN_PLAY> MAX_NUMS = {2, 2, 1, 1, 0, 0, 0, 0};
 
@@ -53,7 +54,7 @@ inline std::array<int, 6> all_neighs(int loc) noexcept {
 }
 
 [[nodiscard]] inline u8 get_slide_neighs(const Board& board,
-                                              const std::array<int, 6>& all_neighbors) noexcept {
+                                         const std::array<int, 6>& all_neighbors) noexcept {
     // perf: possible target for micro optimization
     int occupied = 0;
     for (int i = 5; i >= 0; --i) {
@@ -195,8 +196,7 @@ inline void ant_moves(Board& board, int startloc, HexSet& move_to_set) {
 
         while (slide_neighs != 0) {
             const u8 bit_i = static_cast<u8>(std::countr_zero(slide_neighs));
-            slide_neighs =
-                static_cast<u8>(slide_neighs & static_cast<u8>(slide_neighs - 1));
+            slide_neighs = static_cast<u8>(slide_neighs & static_cast<u8>(slide_neighs - 1));
 
             const int neigh_loc = neigh_locs[bit_i];
             if (!move_to_set.get(neigh_loc)) {
@@ -327,12 +327,10 @@ inline void ladybug_moves(Board& board, int startloc, HexSet& move_to_set) {
             board.get_tile_on_board(neigh_locs[static_cast<usize>(step_1_right_i)]);
 
         const u8 step_1_height_raw = static_cast<u8>(step_1_tile & 0x03u);
-        const u8 step_1_left_h = step_1_left_tile == EMPTY_TILE
-                                          ? 0
-                                          : static_cast<u8>((step_1_left_tile & 0x03u) + 1);
-        const u8 step_1_right_h = step_1_right_tile == EMPTY_TILE
-                                           ? 0
-                                           : static_cast<u8>((step_1_right_tile & 0x03u) + 1);
+        const u8 step_1_left_h =
+            step_1_left_tile == EMPTY_TILE ? 0 : static_cast<u8>((step_1_left_tile & 0x03u) + 1);
+        const u8 step_1_right_h =
+            step_1_right_tile == EMPTY_TILE ? 0 : static_cast<u8>((step_1_right_tile & 0x03u) + 1);
         const u8 step_1_height = static_cast<u8>(step_1_height_raw + 1);
         const u8 max_height_1 = static_cast<u8>(step_1_height + 1);
 
@@ -354,18 +352,15 @@ inline void ladybug_moves(Board& board, int startloc, HexSet& move_to_set) {
                 board.get_tile_on_board(step_2_locs[static_cast<usize>(step_2_right_i)]);
 
             const u8 step_2_height_raw = static_cast<u8>(step_2_tile & 0x03u);
-            const u8 step_2_left_h =
-                step_2_left_tile == EMPTY_TILE
-                    ? 0
-                    : static_cast<u8>((step_2_left_tile & 0x03u) + 1);
-            const u8 step_2_right_h =
-                step_2_right_tile == EMPTY_TILE
-                    ? 0
-                    : static_cast<u8>((step_2_right_tile & 0x03u) + 1);
+            const u8 step_2_left_h = step_2_left_tile == EMPTY_TILE
+                                         ? 0
+                                         : static_cast<u8>((step_2_left_tile & 0x03u) + 1);
+            const u8 step_2_right_h = step_2_right_tile == EMPTY_TILE
+                                          ? 0
+                                          : static_cast<u8>((step_2_right_tile & 0x03u) + 1);
             const u8 step_2_height = static_cast<u8>(step_2_height_raw + 1);
             const u8 h_1_to_2 = static_cast<u8>(step_1_height + 1);
-            const u8 max_height_2 =
-                static_cast<u8>(std::max<int>(step_2_height + 1, h_1_to_2));
+            const u8 max_height_2 = static_cast<u8>(std::max<int>(step_2_height + 1, h_1_to_2));
 
             if (!(step_2_left_h < max_height_2 || step_2_right_h < max_height_2))
                 continue;
@@ -386,14 +381,12 @@ inline void ladybug_moves(Board& board, int startloc, HexSet& move_to_set) {
                 const u8 step_3_right_tile =
                     board.get_tile_on_board(step_3_locs[static_cast<usize>(step_3_right_i)]);
 
-                const u8 step_3_left_h =
-                    step_3_left_tile == EMPTY_TILE
-                        ? 0
-                        : static_cast<u8>((step_3_left_tile & 0x03u) + 1);
-                const u8 step_3_right_h =
-                    step_3_right_tile == EMPTY_TILE
-                        ? 0
-                        : static_cast<u8>((step_3_right_tile & 0x03u) + 1);
+                const u8 step_3_left_h = step_3_left_tile == EMPTY_TILE
+                                             ? 0
+                                             : static_cast<u8>((step_3_left_tile & 0x03u) + 1);
+                const u8 step_3_right_h = step_3_right_tile == EMPTY_TILE
+                                              ? 0
+                                              : static_cast<u8>((step_3_right_tile & 0x03u) + 1);
                 const u8 max_height_3 = static_cast<u8>(step_2_height + 1);
 
                 if (step_3_left_h < max_height_3 || step_3_right_h < max_height_3)
@@ -543,8 +536,7 @@ inline void add_moves(Board& board, const HexSet& ispinned, ActionArraySink& out
 
         const u8 max_num = MAX_NUMS[static_cast<usize>(bug - 1)];
         for (u8 num = 0; num <= max_num; ++num) {
-            const u8 semi_tile =
-                tile_from_info_as_index(current_color, static_cast<Bug>(bug), num);
+            const u8 semi_tile = tile_from_info_as_index(current_color, static_cast<Bug>(bug), num);
             const int loc = board.tile_locs[semi_tile];
 
             if (loc == NOT_PLACED)
@@ -649,8 +641,8 @@ inline void second_placements(const Board& board, ActionArraySink& out_actions,
 
 inline void queen_placements(Board& board, ActionArraySink& out_actions, Color current_color) {
     const u8 queen_tile = (current_color == Color::White)
-                                   ? tile_from_info(Color::White, Bug::QUEEN, 0)
-                                   : tile_from_info(Color::Black, Bug::QUEEN, 0);
+                              ? tile_from_info(Color::White, Bug::QUEEN, 0)
+                              : tile_from_info(Color::Black, Bug::QUEEN, 0);
 
     for_placement_locs(board, current_color, [&](int placement_loc) {
         out_actions.push_back(Action::make_placement(placement_loc, queen_tile));

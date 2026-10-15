@@ -32,7 +32,7 @@ using intsect::Variant;
 
 struct EngineState {
     std::optional<Board> board; // nullopt until newgame is called
-    intsect::TranspositionTable transposition_table{64};
+    intsect::TranspositionTable transposition_table{512};
     Variant variant = Variant::MLP;
     std::vector<std::string> move_history;
 
