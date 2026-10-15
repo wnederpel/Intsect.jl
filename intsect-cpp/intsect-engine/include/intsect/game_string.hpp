@@ -9,7 +9,6 @@
 #include "tile_string.hpp"
 
 #include <array>
-#include <cstddef>
 #include <optional>
 #include <sstream>
 #include <string>

@@ -6,6 +6,8 @@ namespace intsect {
 
 enum class ActionKind : u8 { MOVE, CLIMB, PLACEMENT, PASS };
 
+using ActionCompact = u32;
+
 struct Action {
 
     static constexpr u32 LOCATION_MASK = (1u << 11) - 1u;
