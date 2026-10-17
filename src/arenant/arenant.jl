@@ -6,6 +6,25 @@ struct EngineSpec
     path_hint::String
 end
 
+struct EngineFailure <: Exception
+    engine_name::String
+    cause::Any
+end
+
+function Base.showerror(io::IO, e::EngineFailure)
+    print(io, "Engine $(e.engine_name) failed: ")
+    showerror(io, e.cause)
+end
+
+function with_engine_context(f::Function, engine_name::String)
+    try
+        return f()
+    catch e
+        e isa InterruptException && rethrow()
+        throw(EngineFailure(engine_name, e))
+    end
+end
+
 function spawn_engine(cmd::Cmd)
     # Merge stderr into stdout so startup failures are visible to the parent.
     return open(pipeline(cmd; stderr=stdout), "r+")
@@ -177,10 +196,13 @@ function play_one_match(
             # see boards.
             debug && println("[DEBUG] Engine $i response: ok")
         else
-            write(engine, "newgame $game_state\n")
-            flush(engine)
-            # Wait for ok
-            read_until_ok(engine, engine_names[i]; timeout_s=10.0, debug=debug, context="newgame")
+            with_engine_context(engine_names[i]) do
+                write(engine, "newgame $game_state\n")
+                flush(engine)
+                read_until_ok(
+                    engine, engine_names[i]; timeout_s=10.0, debug=debug, context="newgame"
+                )
+            end
         end
     end
     debug && println("[DEBUG] Newgame commands complete")
@@ -205,30 +227,32 @@ function play_one_match(
             "[DEBUG] Requesting bestmove from $current_color $(engine_names[current_engine_i])"
         )
         move_start_time = time()
-        if !is_source[current_engine_i]
-            # Check if current engine is nokamute, either windows or linux version
-            current_engine_path = engine_paths[current_engine_i]
-            if contains(lowercase(current_engine_path), "nokamute")
-                write(current_engine, "bestmove seconds $time_limit_s\n")
-            else
-                write(current_engine, "bestmove time 00:00:0$time_limit_s\n")
-            end
-            flush(current_engine)
-            debug && println("[DEBUG] Bestmove request sent, waiting for response...")
+        best_move = with_engine_context(engine_names[current_engine_i]) do
+            if !is_source[current_engine_i]
+                current_engine_path = engine_paths[current_engine_i]
+                if contains(lowercase(current_engine_path), "nokamute")
+                    write(current_engine, "bestmove seconds $time_limit_s\n")
+                else
+                    write(current_engine, "bestmove time 00:00:0$time_limit_s\n")
+                end
+                flush(current_engine)
+                debug && println("[DEBUG] Bestmove request sent, waiting for response...")
 
-            # Read the best move
-            response_timeout_s = max(5.0, time_limit_s + 2.0)
-            best_move = read_bestmove(
-                current_engine,
-                engine_names[current_engine_i];
-                timeout_s=response_timeout_s,
-                debug=debug,
-            )
-        else
-            board = current_engine_i == 1 ? source_board_1 : source_board_2
-            debug && println("[DEBUG] Bestmove request sent, waiting for response...")
-            action = get_best_move(board; time_limit_s=time_limit_s, debug=false)
-            best_move = move_string_from_action(board, action)
+                response_timeout_s = max(5.0, time_limit_s + 2.0)
+                read_bestmove(
+                    current_engine,
+                    engine_names[current_engine_i];
+                    timeout_s=response_timeout_s,
+                    debug=debug,
+                )
+            else
+                board = current_engine_i == 1 ? source_board_1 : source_board_2
+                debug && println("[DEBUG] Bestmove request sent, waiting for response...")
+                action = get_best_move(board; time_limit_s=time_limit_s, debug=false)
+                move_string_from_action(board, action)
+            end
+        end
+        if is_source[current_engine_i]
             debug && println("[DEBUG] $current_color response: $best_move")
             debug && println("[DEBUG] $current_color response: ok")
         end
@@ -245,8 +269,10 @@ function play_one_match(
         push!(move_history, best_move)
 
         # Update source boards with the move
-        do_action(source_board_1, best_move)
-        do_action(source_board_2, best_move)
+        with_engine_context(engine_names[current_engine_i]) do
+            do_action(source_board_1, best_move)
+            do_action(source_board_2, best_move)
+        end
 
         # Check for endgame on the source board
         if source_board_1.gameover
@@ -277,13 +303,18 @@ function play_one_match(
         for engine in [current_engine, other_engine]
             engine_i = engine == engine1 ? 1 : 2
             if !is_source[engine_i]
-                write(engine, "play $best_move\n")
-                debug && println("[DEBUG] Sending play to engine $engine_i")
-                flush(engine)
-                # Wait for ok
-                read_until_ok(
-                    engine, engine_names[engine_i]; timeout_s=10.0, debug=debug, context="play"
-                )
+                with_engine_context(engine_names[engine_i]) do
+                    write(engine, "play $best_move\n")
+                    debug && println("[DEBUG] Sending play to engine $engine_i")
+                    flush(engine)
+                    read_until_ok(
+                        engine,
+                        engine_names[engine_i];
+                        timeout_s=10.0,
+                        debug=debug,
+                        context="play",
+                    )
+                end
             else
                 debug && println("[DEBUG] Engine $engine_i play response: ok")
             end
@@ -347,7 +378,7 @@ end
 
 Formats the RESULTS block as a string.
 """
-function format_results_block(results, positions, engine1_name, engine2_name)
+function format_results_block(results, positions, engine1_name, engine2_name; errors_log=String[])
     io = IOBuffer()
 
     println(io, "\n" * "="^70)
@@ -377,6 +408,12 @@ function format_results_block(results, positions, engine1_name, engine2_name)
         println(io, "Draws: $draws / $total ($(round(draws/total*100, digits=1))%)")
     else
         println(io, "No games completed successfully")
+    end
+    if !isempty(errors_log)
+        println(io, "\nERRORS LOG")
+        for error_msg in errors_log
+            println(io, error_msg)
+        end
     end
     println(io, "="^70)
 
@@ -451,7 +488,9 @@ function faceoff(
         catch e
             if e isa InterruptException
                 println("InterruptException received, logging results so far first.")
-                results_block = format_results_block(results, positions, engine1_name, engine2_name)
+                results_block = format_results_block(
+                    results, positions, engine1_name, engine2_name; errors_log=errors_log
+                )
                 print(results_block)
                 rethrow()
             else
@@ -486,7 +525,9 @@ function faceoff(
         catch e
             if e isa InterruptException
                 println("InterruptException received, logging results so far first.")
-                results_block = format_results_block(results, positions, engine1_name, engine2_name)
+                results_block = format_results_block(
+                    results, positions, engine1_name, engine2_name; errors_log=errors_log
+                )
                 print(results_block)
                 rethrow()
             else
@@ -499,12 +540,16 @@ function faceoff(
         end
 
         if pos_idx > 5 && pos_idx % 10 == 0
-            results_block = format_results_block(results, positions, engine1_name, engine2_name)
+            results_block = format_results_block(
+                results, positions, engine1_name, engine2_name; errors_log=errors_log
+            )
             print(results_block)
         end
     end
 
-    results_block = format_results_block(results, positions, engine1_name, engine2_name)
+    results_block = format_results_block(
+        results, positions, engine1_name, engine2_name; errors_log=errors_log
+    )
     print(results_block)
 
     if results_path !== nothing
@@ -521,14 +566,6 @@ function faceoff(
         shutdown_engine(proc2, engine2_name; debug=full_debug)
     end
 
-    if !isempty(errors_log)
-        println("\n" * "="^70)
-        println("ERRORS LOG")
-        println("="^70)
-        for error_msg in errors_log
-            println(error_msg)
-        end
-    end
     println("="^70)
 
     return results
@@ -558,7 +595,20 @@ function run_arena(;
     intsect_specs = parse_engine_list(intsect_engines; engines_dir=engines_dir)
     existing_specs = parse_engine_list(existing_engines; engines_dir=engines_dir)
     if isempty(intsect_specs)
-        @warn "No valid intsect engines found; check engines.yaml entries."
+        println("No valid intsect engines found; making external entries fight.")
+        # Play each external engine against the next one
+        for i in 1:(length(existing_specs)-1)
+            older_engine = existing_specs[i]
+            newer_engine = existing_specs[i+1]
+            faceoff(
+                older_engine,
+                newer_engine;
+                time_limit_s=time_limit_s,
+                debug=debug,
+                full_debug=full_debug,
+                results_path=results_path,
+            )
+        end
         return nothing
     end
 
@@ -639,7 +689,8 @@ function parse_engine_entry(entry::String; engines_dir="engines")
     path = isabspath(entry_str) ? entry_str : joinpath(".", engines_dir, entry_str)
     path = normpath(path)
     cmd = `$(path)`
-    name = split(basename(path), ".")[1]
+
+    name = replace(basename(path), ".exe" => "")
     return EngineSpec(name, cmd, false, path)
 end
 

@@ -1,6 +1,7 @@
 // Universal Hive Protocol engine front-end.
 // https://github.com/jonthysell/Mzinga/wiki/UniversalHiveProtocol
 
+#include "intsect/action.hpp"
 #include "intsect/action_debug_string.hpp"
 #include "intsect/board.hpp"
 #include "intsect/board_visualization.hpp"
@@ -141,6 +142,12 @@ void cmd_play(EngineState& state, const std::string& move_str) {
     const auto action = intsect::action_from_move_string(*state.board, move_str);
     if (!action.has_value()) {
         std::cout << "invalidmove Cannot parse: " << move_str << '\n';
+        std::cout << "ok\n";
+        return;
+    }
+    std::vector<Action> actions = intsect::get_valid_actions(state.board.value());
+    if (std::find(actions.begin(), actions.end(), action) == actions.end()) {
+        std::cout << "invalidmove Illegal move: " << move_str << '\n';
         std::cout << "ok\n";
         return;
     }
