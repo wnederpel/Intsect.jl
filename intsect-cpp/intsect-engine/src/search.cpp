@@ -43,6 +43,7 @@ struct MinimaxData {
     bool is_pv;
     i16 alpha = MIN_SCORE;
     i16 beta = MAX_SCORE;
+    bool previous_move_was_null = false;
 };
 
 struct MinimaxOutput {
@@ -151,16 +152,35 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
             }
         }
     }
+    // some condition on when to do this:
+    if (!d.is_pv && d.depth_to_go >= 3) {
+        board.do_action(Action());
+        MinimaxData null_data = d;
+        null_data.alpha = -1 * d.beta;
+        null_data.beta = -1 * (d.beta - 1);
+        null_data.depth_to_go -= 3;
+        null_data.is_pv = false;
+        null_data.search_depth += 1;
+        Value value = -1 * minimax(board, null_data, shared_data).best_score;
+        board.undo();
+        if (shared_data.times_up) {
+            return {.best_action = Action(), .best_score = 0};
+        }
+        if (value >= d.beta) {
+            return {.best_action = Action(), .best_score = value};
+        }
+    }
 
     i16 score_this_lvl = MIN_SCORE;
     Action best_action_this_lvl = Action();
     auto& buffer = shared_data.action_buffers[d.search_depth];
 
-    if (d.depth_to_go >= 0) {
-        if (!shared_data.times_up && times_up(shared_data.deadline)) {
-            // Stop after we have searched a single action
-            shared_data.times_up = true;
-        }
+    if (!shared_data.times_up && times_up(shared_data.deadline)) {
+        shared_data.times_up = true;
+    }
+    if (shared_data.times_up) {
+        // Callers discard this result.
+        return {.best_action = Action(), .best_score = 0};
     }
 
     i16 starting_alpha = d.alpha;
@@ -219,6 +239,11 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
             break;
         }
 
+        // An interrupted subtree's score is unreliable; keep only fully searched moves.
+        if (shared_data.times_up) {
+            return MinimaxOutput{best_action_this_lvl, score_this_lvl};
+        }
+
         first_searched_action = false;
         if (new_score > score_this_lvl) {
             score_this_lvl = new_score;
@@ -231,10 +256,6 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
 
         if (d.beta <= d.alpha) {
             break;
-        }
-        if (shared_data.times_up) {
-            // Just return directly, if we'd break there would be a TT write.
-            return MinimaxOutput{best_action_this_lvl, score_this_lvl};
         }
     }
     Bound bound;
@@ -266,7 +287,7 @@ Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable&
                               std::chrono::duration<float>(time_limit_s));
 
     Action best_action = Action();
-    i16 best_score = MIN_SCORE;
+    [[maybe_unused]] Value best_score;
 
     MinimaxSharedData shared_data = MinimaxSharedData{
         .deadline = deadline,
@@ -283,8 +304,11 @@ Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable&
 
         auto output = minimax(board, data, shared_data);
 
-        best_action = output.best_action;
-        best_score = output.best_score;
+        // MIN_SCORE means the deadline hit before any root move finished.
+        if (!shared_data.times_up || output.best_score != MIN_SCORE) {
+            best_action = output.best_action;
+            best_score = output.best_score;
+        }
 
         bool final_iteration = false;
         if (shared_data.times_up or times_up(deadline)) {

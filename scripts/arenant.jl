@@ -3,7 +3,7 @@ using PProf: PProf
 using Profile: Profile
 
 time_limit = 0.1
-debug = true
+debug = false
 full_debug = false
 
 Arenant.run_arena(; debug=debug, time_limit_s=time_limit, full_debug=full_debug, results_path="./arenant_results.txt")
@@ -12,11 +12,11 @@ Arenant.run_arena(; debug=debug, time_limit_s=time_limit, full_debug=full_debug,
 # Profile.@profile Arenant.run_arena(; debug=debug, time_limit_s=time_limit, full_debug=full_debug)
 # PProf.pprof()
 
+
 # Arenant.play_one_match(
-#     "engines\\source",
-#     "engines\\nokamute.exe",
-#     # "engines\\intsect-first-release.bat",
+#     Arenant.parse_engine_entry("source"),
+#     Arenant.parse_engine_entry("..\\intsect-cpp\\build\\fast\\intsect-cli\\intsect-cli.exe"),
 #     time_limit;
-#     starting_position=raw"wL;bL wL\;wA1 \wL;bM bL\;wQ /wA1;bA1 /bL;wA1 bM-;bQ bA1\\",
+#     starting_position=raw"wL;bL wL-;wA1 -wL;bQ bL\;wQ \wL;bP bQ-;wA1 /bQ;bA1 bP/",
 #     debug=debug,
 # )

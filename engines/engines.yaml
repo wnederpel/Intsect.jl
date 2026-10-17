@@ -4,8 +4,11 @@ intsect:
   # - intsect 2026-03-06_3_transposition_table
   # - intsect 2026-03-13_4_transposition_table_pv_fix
   # - intsect 2026-04-09_5_eval_improvements
-  - source
+  # - source
+  []
 existing_engines:
-  - ../intsect-cpp/build/fast/intsect-cli/intsect-cli.exe
-  # - MzingaEngine.exe
-  # - nokamute.exe
+  - intsect-cli-1.0-no-null
+  - intsect-cli-1.0 # only null at pv nodes..
+  - intsect-cli-1.0-always-null # always
+  - intsect-cli-1.0-null-conditions # if not pv, and depth >=3
+  - intsect-cli-1.0-null-conditions2 # not pv, depth >=5, and prev move was not null
