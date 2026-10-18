@@ -283,6 +283,12 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
     return MinimaxOutput{best_action_this_lvl, score_this_lvl};
 }
 
+struct AspirationConfig {
+    static constexpr Value start_spread = 400;
+    static constexpr int increase_numerator = 6;
+    static constexpr int increase_denominator = 2;
+};
+
 Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable& TT) {
     TT.new_search();
     const auto deadline = std::chrono::steady_clock::now() +
@@ -290,25 +296,75 @@ Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable&
                               std::chrono::duration<float>(time_limit_s));
 
     Action best_action = Action();
-    [[maybe_unused]] Value best_score;
+    [[maybe_unused]] Value best_score = MIN_SCORE;
 
     MinimaxSharedData shared_data = MinimaxSharedData{
         .deadline = deadline,
         .action_buffers = std::vector<std::array<Action, VALID_BUFFER_SIZE>>(MAX_SEARCH_DEPTH),
         .TT = TT,
     };
-    for (int depth = 1; true; depth++) {
 
-        MinimaxData data = MinimaxData{
-            .depth_to_go = depth,
-            .search_depth = 0u,
-            .is_pv = true,
-        };
+    MinimaxOutput output;
+    for (int root_depth = 1; true; root_depth++) {
+        Value score_so_far = 0;
+        if (best_score == MIN_SCORE) {
+            const ProbeResult root_tt = TT.probe(board.full_hash());
+            if (root_tt.hit && root_tt.data.bound == Bound::EXACT) {
+                score_so_far = root_tt.data.score;
+            }
+        } else {
+            score_so_far = best_score;
+        }
 
-        auto output = minimax(board, data, shared_data);
+        Value delta = AspirationConfig::start_spread;
+        Value alpha = Value(std::max(score_so_far - delta, int(MIN_SCORE)));
+        Value beta = Value(std::min(score_so_far + delta, int(MAX_SCORE)));
+
+        bool exact_result = false;
+        while (true) {
+            int actual_depth = root_depth;
+
+            MinimaxData data = MinimaxData{.depth_to_go = actual_depth,
+                                           .search_depth = 0u,
+                                           .is_pv = true,
+                                           .alpha = alpha,
+                                           .beta = beta};
+
+            output = minimax(board, data, shared_data);
+
+            if (shared_data.times_up or times_up(deadline)) {
+                break;
+            }
+
+            SPDLOG_TRACE("aspiration search with [{}, {}] returned {}", alpha, beta,
+                         output.best_score);
+            if (output.best_score <= data.alpha) {
+                // Fail low, all moves score at most alpha, an upper bound, we need to find the real
+                // value so we need to search the position again with a new bound
+                beta = Value(std::min(alpha + delta, int(beta)));
+                alpha = Value(std::max(output.best_score - int(delta), int(MIN_SCORE)));
+                SPDLOG_TRACE("aspiration fail low, re-search with [{}, {}]", alpha, beta);
+            } else if (output.best_score >= data.beta) {
+                // some score is at least beta, a lower bound
+                // we need to confirm the bound, so we widen the search
+                alpha = Value(std::max(beta - delta, int(alpha)));
+                beta = Value(std::min(output.best_score + delta, int(MAX_SCORE)));
+                // Since we don't really care about the exact value we can lower the search depth
+                SPDLOG_TRACE("aspiration fail high, re-search with [{}, {}]", alpha, beta);
+            } else {
+                exact_result = true;
+                break;
+            }
+            delta = Value(std::max(int(delta) * (AspirationConfig::increase_numerator) /
+                                       AspirationConfig::increase_denominator,
+                                   int(MAX_SCORE)));
+            SPDLOG_TRACE("updating delta to {}", delta);
+        }
 
         // MIN_SCORE means the deadline hit before any root move finished.
-        if (!shared_data.times_up || output.best_score != MIN_SCORE) {
+        if ((!shared_data.times_up || output.best_score != MIN_SCORE) && exact_result) {
+            SPDLOG_TRACE("updating best action and best score to {}, {}",
+                         move_string_from_action(board, output.best_action), output.best_score);
             best_action = output.best_action;
             best_score = output.best_score;
         }
