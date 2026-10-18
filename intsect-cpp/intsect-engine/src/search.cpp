@@ -41,14 +41,14 @@ struct MinimaxData {
     usize search_depth;
     // not truly pv, but the first node that was tried from it's parent
     bool is_pv;
-    i16 alpha = MIN_SCORE;
-    i16 beta = MAX_SCORE;
+    Value alpha = MIN_SCORE;
+    Value beta = MAX_SCORE;
     bool previous_move_was_null = false;
 };
 
 struct MinimaxOutput {
     Action best_action;
-    i16 best_score;
+    Value best_score;
 };
 
 struct PvStore {
@@ -109,7 +109,7 @@ std::string principal_variation_from_tt(Board board, TranspositionTable& TT, boo
     }
     // The value here should be equal to the final score
     SPDLOG_INFO("Board value at PV end = {}",
-                evaluate_board(board) - 2 * (moves_done % 2 == 1) * evaluate_board(board));
+                evaluate_board(board, 0) - 2 * (moves_done % 2 == 1) * evaluate_board(board, 0));
     if (final_iteration) {
         // TODO put this output in a debug statement somehow
         print_board_visual(board);
@@ -123,7 +123,7 @@ std::string principal_variation_from_tt(Board board, TranspositionTable& TT, boo
 
 MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_data) {
     if (d.depth_to_go <= 0 || board.gameover) {
-        return MinimaxOutput{Action(), evaluate_board(board)};
+        return MinimaxOutput{Action(), evaluate_board(board, d.search_depth)};
     }
 
     u64 curr_hash = board.full_hash();
@@ -134,6 +134,9 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         TTaction = res.data.action;
         // if the hit was deep enough then we can use the score for a direct result or alpha/beta
         // update, depending on the bound type
+        // Do not use the TT at the root lvl so we always return a valid move
+
+        // to test: d.search_depth != 0 &&
         if (res.data.depth >= d.depth_to_go) {
             if (res.data.bound == Bound::EXACT) {
                 return {.best_action = res.data.action, .best_score = res.data.score};
@@ -314,7 +317,7 @@ Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable&
         if (shared_data.times_up or times_up(deadline)) {
             final_iteration = true;
         }
-        SPDLOG_INFO("iterative deepening {}, best action {}, best_score {}", depth,
+        SPDLOG_INFO("iterative deepening {}, best action {}, best_score {}", root_depth,
                     move_string_from_action(board, best_action), best_score);
         SPDLOG_INFO("PV: {}", principal_variation_from_tt(board, TT, final_iteration));
 

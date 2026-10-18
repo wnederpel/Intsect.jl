@@ -186,15 +186,15 @@ namespace intsect {
     return penalty;
 }
 
-Value evaluate_board(Board& board) {
+Value evaluate_board(Board& board, usize search_depth) {
     if (board.gameover) {
         if (board.victor == board.current_color) {
-            return CHECK_MATE;
+            return CHECK_MATE - Value(std::min(search_depth, usize(50)));
         }
         if (board.victor == Color::Draw) {
             return 0;
         }
-        return -CHECK_MATE;
+        return -CHECK_MATE + Value(std::min(search_depth, usize(50)));
     }
 
     float score = 0.0F;
