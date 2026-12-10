@@ -28,6 +28,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 # test framework fetch while still building CLI and tools.
 option(INTSECT_BUILD_TOOLS "Build intsect developer tools target" ON)
 option(INTSECT_BUILD_TESTS "Build intsect test targets" ON)
+option(INTSECT_VALIDATE_BESTMOVE "Validate the best-move result in the CLI" ON)
 
 add_compile_definitions(
   $<$<CONFIG:Release>:SPDLOG_ACTIVE_LEVEL=SPDLOG_LEVEL_OFF>

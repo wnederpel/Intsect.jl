@@ -13,7 +13,9 @@
 #include "intsect/types.hpp"
 #include "intsect/version.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <iomanip>
 #include <iostream>
 #include <optional>
@@ -168,6 +170,13 @@ void cmd_perft(EngineState& state, int depth) {
 
 void cmd_bestmove(EngineState& state, float time_limit_s) {
     Action action = get_best_action(state.board.value(), time_limit_s, state.transposition_table);
+#if defined(INTSECT_VALIDATE_BESTMOVE)
+    const std::vector<Action> valid_actions = intsect::get_valid_actions(*state.board);
+    if (std::find(valid_actions.begin(), valid_actions.end(), action) == valid_actions.end()) {
+        spdlog::critical("Search returned an invalid action");
+        std::abort();
+    }
+#endif
     std::string action_string = intsect::move_string_from_action(state.board.value(), action);
     std::cout << action_string << "\n";
     std::cout << "ok\n";

@@ -42,7 +42,6 @@ function spawn_and_greet(spec::EngineSpec; debug=false)
     end
     proc = spawn_engine(spec.cmd)
     debug && println("[DEBUG] Reading greeting from $(spec.name)")
-    start_read = time()
     read_until_ok(proc, spec.name; timeout_s=50.0, debug=debug, context="greeting")
     return proc
 end
@@ -461,81 +460,85 @@ function faceoff(
     errors_log = String[]
 
     # Play each position with both color assignments
-    for (pos_idx, position) in enumerate(positions)
+    for (pos_idx, position) in enumerate(positions[begin:300])
         println("Position $pos_idx")
-        println("Starting from $position")
+        # Try each position 3 times for less randomness
+        # The randomness of timing should make sure the games are different
+        for _ in 1:2
+            println("Starting from $position")
 
-        # Game 1: Engine1 as White, Engine2 as Black
-        try
-            result1 = play_one_match(
-                engine1,
-                engine2,
-                time_limit_s;
-                starting_position=position,
-                debug=full_debug,
-                engine1_proc=proc1,
-                engine2_proc=proc2,
-            )
-
-            if result1 == WHITE
-                results["engine1"] += 1
-            elseif result1 == BLACK
-                results["engine2"] += 1  # Engine2 won as Black
-            else
-                results["draws"] += 1
-            end
-            results["total_games"] += 1
-        catch e
-            if e isa InterruptException
-                println("InterruptException received, logging results so far first.")
-                results_block = format_results_block(
-                    results, positions, engine1_name, engine2_name; errors_log=errors_log
+            # Game 1: Engine1 as White, Engine2 as Black
+            try
+                result1 = play_one_match(
+                    engine1,
+                    engine2,
+                    time_limit_s;
+                    starting_position=position,
+                    debug=full_debug,
+                    engine1_proc=proc1,
+                    engine2_proc=proc2,
                 )
-                print(results_block)
-                rethrow()
-            else
-                debug && rethrow()
-                results["errors"] += 1
-                error_msg = "Position $pos_idx, Game 1 (Engine1 White): $(sprint(showerror, e))"
-                push!(errors_log, error_msg)
-                @warn error_msg
-            end
-        end
 
-        # Game 2: Engine2 as White, Engine1 as Black
-        try
-            result2 = play_one_match(
-                engine2,
-                engine1,
-                time_limit_s;
-                starting_position=position,
-                debug=full_debug,
-                engine1_proc=proc2,
-                engine2_proc=proc1,
-            )
-
-            if result2 == WHITE
-                results["engine2"] += 1
-            elseif result2 == BLACK
-                results["engine1"] += 1  # Engine1 won as Black
-            else
-                results["draws"] += 1
+                if result1 == WHITE
+                    results["engine1"] += 1
+                elseif result1 == BLACK
+                    results["engine2"] += 1  # Engine2 won as Black
+                else
+                    results["draws"] += 1
+                end
+                results["total_games"] += 1
+            catch e
+                if e isa InterruptException
+                    println("InterruptException received, logging results so far first.")
+                    results_block = format_results_block(
+                        results, positions, engine1_name, engine2_name; errors_log=errors_log
+                    )
+                    print(results_block)
+                    rethrow()
+                else
+                    debug && rethrow()
+                    results["errors"] += 1
+                    error_msg = "Position $pos_idx, Game 1 (Engine1 White): $(sprint(showerror, e))"
+                    push!(errors_log, error_msg)
+                    @warn error_msg
+                end
             end
-            results["total_games"] += 1
-        catch e
-            if e isa InterruptException
-                println("InterruptException received, logging results so far first.")
-                results_block = format_results_block(
-                    results, positions, engine1_name, engine2_name; errors_log=errors_log
+
+            # Game 2: Engine2 as White, Engine1 as Black
+            try
+                result2 = play_one_match(
+                    engine2,
+                    engine1,
+                    time_limit_s;
+                    starting_position=position,
+                    debug=full_debug,
+                    engine1_proc=proc2,
+                    engine2_proc=proc1,
                 )
-                print(results_block)
-                rethrow()
-            else
-                debug && rethrow()
-                results["errors"] += 1
-                error_msg = "Position $pos_idx, Game 2 (Engine2 White): $(sprint(showerror, e))"
-                push!(errors_log, error_msg)
-                @warn error_msg
+
+                if result2 == WHITE
+                    results["engine2"] += 1
+                elseif result2 == BLACK
+                    results["engine1"] += 1  # Engine1 won as Black
+                else
+                    results["draws"] += 1
+                end
+                results["total_games"] += 1
+            catch e
+                if e isa InterruptException
+                    println("InterruptException received, logging results so far first.")
+                    results_block = format_results_block(
+                        results, positions, engine1_name, engine2_name; errors_log=errors_log
+                    )
+                    print(results_block)
+                    rethrow()
+                else
+                    debug && rethrow()
+                    results["errors"] += 1
+                    error_msg = "Position $pos_idx, Game 2 (Engine2 White): $(sprint(showerror, e))"
+                    push!(errors_log, error_msg)
+                    @warn error_msg
+                end
             end
         end
 

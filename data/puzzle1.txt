@@ -1,0 +1,10 @@
+newgame;base+MLP;black[23];wP;bG1 /wP;wA1 \wP;bB1 /bG1;wQ wP-;bQ /bB1;wM -wA1;bA1 \bB1;wM -bQ;bP bB1\;wB1 /wM;bM bQ\;wB1 wM;bA2 bP\;wA1 /bM;bA3 bG1\;wB1 bQ;bA1 -wM;wS1 \wP;bB1 wB1;wS2 -wS1;bS1 -bG1;wS2 -bS1;bB2 bS1\;wS1 wP\;bB2 bG1;wS1 bA2-;bB2 wP;wA2 wS1/;bL bS1\;wS2 \bA1;bB2 wQ;wB2 \wP;bS2 bB2-;wB2 wP;bB2 wB2;wA2 wM\;bL bB2\;wG1 /wA2;bM bA3\;wA1 \bS1;bA2 \bS2;wA3 wA2\;bG2 bS1\;wA1 \bB1 
+
+Answer:
+Mate in 3
+46. bG2 \wQ 
+47. wA1 -bS1 
+48. bG2 wQ\
+50. bG1 \wQ
+
+# todo: check this puzzle, how can the search return a search of three deep without finding this? 
