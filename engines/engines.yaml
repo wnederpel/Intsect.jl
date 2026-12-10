@@ -7,8 +7,8 @@ intsect:
   # - source
   []
 existing_engines:
-  - intsect-cli-1.0-no-null
-  - intsect-cli-1.0 # only null at pv nodes..
-  - intsect-cli-1.0-always-null # always
-  - intsect-cli-1.0-null-conditions # if not pv, and depth >=3
-  - intsect-cli-1.0-null-conditions2 # not pv, depth >=5, and prev move was not null
+  - intsect-cli-1.1-wider-aspiration
+  - intsect-cli-1.1-wider-aspiration
+  - intsect-cli-1.1-wider-aspiration
+  - intsect-cli-1.1-wider-aspiration
+  # - intsect-cli-1.1-checkmate-fix`asd
