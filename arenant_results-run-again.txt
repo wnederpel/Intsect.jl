@@ -1,0 +1,50 @@
+
+======================================================================
+RESULTS intsect-cli-1.1-wider-aspiration vs intsect-cli-1.1-wider-aspiration
+======================================================================
+Total games played: 94
+Total positions: 63
+Errors encountered: 32
+
+intsect-cli-1.1-wider-aspiration:
+  Wins: 47 / 94 (50.0%)
+
+intsect-cli-1.1-wider-aspiration:
+  Wins: 43 / 94 (45.7%)
+
+Draws: 4 / 94 (4.3%)
+
+ERRORS LOG
+Position 32, Game 1 (Engine1 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid action: 'wG1 wB1/' not present in valid actions
+Position 48, Game 2 (Engine2 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;White[13];wL;bL wL-;wA1 /wL;bM bL-;wM \wA1;bQ bL\;wQ /wM;bA1 \bM;wA1 /bQ;bA2 bM/;wA2 wM\;bA2 -wQ;wB1 wA1\;bB1 /bA2;wB1 wA1;bB1 bA2;wB1 bQ;bB1 wQ;wB1 bM;bA3 bA2\;wM bB1;bA1 \wL;wA3 wB1-;bB2 /bA2`
+Position 49, Game 1 (Engine1 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;Black[5];wL;bL wL\;wA1 wL/;bM bL\;wQ -wL;bQ /bM;wA1 -bQ;bA1 bM/;wM \wL`
+Position 49, Game 2 (Engine2 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;White[5];wL;bL wL\;wA1 wL/;bM bL\;wQ -wL;bQ /bM;wA1 -bQ;bA1 bM/`
+Position 50, Game 1 (Engine1 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;Black[5];wL;bL /wL;wA1 \wL;bQ -bL;wM wL/;bP /bQ;wQ wM\;bM bP\;wA1 \bQ`
+Position 50, Game 2 (Engine2 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;White[5];wL;bL /wL;wA1 \wL;bQ -bL;wM wL/;bP /bQ;wQ wM\;bM bP\`
+Position 51, Game 1 (Engine1 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;Black[5];wL;bL wL\;wM \wL;bM bL\;wA1 wL/;bQ /bL;wQ /wM;bP /bQ;wA1 bM-`
+Position 51, Game 2 (Engine2 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;White[5];wL;bL wL\;wM \wL;bM bL\;wA1 wL/;bQ /bL;wQ /wM;bP /bQ`
+Position 52, Game 1 (Engine1 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;Black[5];wL;bL wL\;wQ wL/;bQ /bL;wA1 -wL;bM bL\;wA1 bM-;bA1 bQ\;wA1 /bA1`
+Position 52, Game 2 (Engine2 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;White[5];wL;bL wL\;wQ wL/;bQ /bL;wA1 -wL;bM bL\;wA1 bM-;bA1 bQ\`
+Position 53, Game 1 (Engine1 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;Black[5];wL;bL wL\;wA1 -wL;bM bL\;wQ wL/;bA1 bM/;wA1 /bM;bQ bA1\;wM \wQ`
+Position 53, Game 2 (Engine2 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;White[5];wL;bL wL\;wA1 -wL;bM bL\;wQ wL/;bA1 bM/;wA1 /bM;bQ bA1\`
+Position 54, Game 1 (Engine1 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;Black[5];wL;bL wL\;wA1 wL/;bM bL\;wQ -wL;bP /bL;wA1 bM-;bQ -bP;wM -wQ`
+Position 54, Game 2 (Engine2 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;White[5];wL;bL wL\;wA1 wL/;bM bL\;wQ -wL;bP /bL;wA1 bM-;bQ -bP`
+Position 55, Game 1 (Engine1 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;Black[5];wL;bL wL-;wA1 -wL;bQ bL/;wQ wA1\;bP bQ/;wB1 \wL;bM \bQ;wM /wA1`
+Position 55, Game 2 (Engine2 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;White[5];wL;bL wL-;wA1 -wL;bQ bL/;wQ wA1\;bP bQ/;wB1 \wL;bM \bQ`
+Position 56, Game 1 (Engine1 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;Black[5];wL;bL wL-;wM -wL;bA1 bL\;wA1 \wL;bQ bL/;wQ wM\;bP bQ/;wA1 bQ\`
+Position 56, Game 2 (Engine2 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;White[5];wL;bL wL-;wM -wL;bA1 bL\;wA1 \wL;bQ bL/;wQ wM\;bP bQ/`
+Position 57, Game 1 (Engine1 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;Black[5];wL;bL wL-;wA1 -wL;bQ bL\;wQ \wL;bP bQ-;wM wA1\;bM bP/;wM \bL`
+Position 57, Game 2 (Engine2 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;White[5];wL;bL wL-;wA1 -wL;bQ bL\;wQ \wL;bP bQ-;wM wA1\;bM bP/`
+Position 58, Game 1 (Engine1 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;Black[5];wL;bL wL\;wM \wL;bQ /bL;wQ wL/;bA1 bL-;wA1 /wM;bM bL\;wA1 -bQ`
+Position 58, Game 2 (Engine2 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;White[5];wL;bL wL\;wM \wL;bQ /bL;wQ wL/;bA1 bL-;wA1 /wM;bM bL\`
+Position 59, Game 1 (Engine1 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;Black[5];wL;bL wL\;wM \wL;bQ /bL;wA1 /wM;bA1 bL-;wQ \wA1;bA1 /wA1;wA2 wL/`
+Position 59, Game 2 (Engine2 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;White[5];wL;bL wL\;wM \wL;bQ /bL;wA1 /wM;bA1 bL-;wQ \wA1;bA1 /wA1`
+Position 60, Game 1 (Engine1 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;Black[5];wL;bL wL\;wM \wL;bQ /bL;wA1 /wM;bA1 bL-;wQ wM/;bM bL\;wA2 wQ\`
+Position 60, Game 2 (Engine2 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;White[5];wL;bL wL\;wM \wL;bQ /bL;wA1 /wM;bA1 bL-;wQ wM/;bM bL\`
+Position 61, Game 1 (Engine1 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;Black[5];wL;bL wL\;wQ \wL;bM bL\;wS1 wL/;bG1 bM\;wA1 -wQ;bQ /bM;wM \wQ`
+Position 61, Game 2 (Engine2 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;White[5];wL;bL wL\;wQ \wL;bM bL\;wS1 wL/;bG1 bM\;wA1 -wQ;bQ /bM`
+Position 62, Game 1 (Engine1 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;Black[5];wL;bL wL-;wQ -wL;bQ bL/;wM \wL;bM \bQ;wM bQ\;bA1 bQ/;wP \wQ`
+Position 62, Game 2 (Engine2 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;White[5];wL;bL wL-;wQ -wL;bQ bL/;wM \wL;bM \bQ;wM bQ\;bA1 bQ/`
+Position 63, Game 1 (Engine1 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;Black[5];wL;bL wL\;wQ \wL;bQ /bL;wA1 -wQ;bP /bQ;wM wA1\;bM \bP;wA1 bL\`
+Position 63, Game 2 (Engine2 White): Engine intsect-cli-1.1-wider-aspiration failed: Invalid move string `Base+MLP;InProgress;White[5];wL;bL wL\;wQ \wL;bQ /bL;wA1 -wQ;bP /bQ;wM wA1\;bM \bP`
+======================================================================

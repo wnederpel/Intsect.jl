@@ -111,7 +111,6 @@ std::string principal_variation_from_tt(Board board, TranspositionTable& TT, boo
     SPDLOG_INFO("Board value at PV end = {}",
                 evaluate_board(board, 0) - 2 * (moves_done % 2 == 1) * evaluate_board(board, 0));
     if (final_iteration) {
-        // TODO put this output in a debug statement somehow
         print_board_visual(board);
     }
     for (int i = 0; i < moves_done; i++) {
@@ -316,6 +315,7 @@ Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable&
             score_so_far = best_score;
         }
 
+        // TODO: when search is stable, re-evaluatie the performance of the aspiration windows
         Value delta = AspirationConfig::start_spread;
         Value alpha = Value(std::max(score_so_far - delta, int(MIN_SCORE)));
         Value beta = Value(std::min(score_so_far + delta, int(MAX_SCORE)));
