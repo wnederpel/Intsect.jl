@@ -1,7 +1,12 @@
 #include "intsect/board.hpp"
 #include "transposition_table.hpp"
 
+#include <cstddef>
+
 namespace intsect {
+
+inline constexpr std::size_t KILLERS_PER_PLY = 2;
+static_assert(KILLERS_PER_PLY > 0);
 
 struct SearchConstants {
     // Constants that are relevant to the search but are static during the search

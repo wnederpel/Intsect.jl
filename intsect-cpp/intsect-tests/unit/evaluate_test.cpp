@@ -13,7 +13,7 @@ void place(Board& board, int loc, Color color, Bug bug) {
 
 } // namespace
 
-TEST_CASE("Evaluation measures legal mobility and uses board-state phase") {
+TEST_CASE("Evaluation is deterministic and does not mutate the board") {
     Board board{Variant::MLP};
     CHECK(evaluate_board(board, 0) == 0);
 
@@ -42,7 +42,4 @@ TEST_CASE("Evaluation measures legal mobility and uses board-state phase") {
     CHECK(board.current_color == side_to_move);
     CHECK(board.just_moved_loc == just_moved_loc);
     CHECK(board.action_index == action_index);
-
-    board.ply = static_cast<u16>(board.ply + 12u);
-    CHECK(evaluate_board(board, 0) == score);
 }

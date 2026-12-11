@@ -11,6 +11,7 @@
 #include "intsect/transposition_table.hpp"
 #include "intsect/types.hpp"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <float.h>
@@ -18,6 +19,33 @@
 #include <string>
 
 namespace intsect {
+
+struct KillerTable {
+    std::array<std::array<Action, KILLERS_PER_PLY>, MAX_SEARCH_DEPTH> moves;
+
+    KillerTable() { clear(); }
+
+    void clear() {
+        for (auto& ply_moves : moves) {
+            ply_moves.fill(Action());
+        }
+    }
+
+    void store(usize ply, Action action) {
+        if (ply >= moves.size() || action.kind == ActionKind::PASS) {
+            return;
+        }
+        for (Action killer : moves[ply]) {
+            if (killer == action) {
+                return;
+            }
+        }
+        for (usize i = KILLERS_PER_PLY - 1; i > 0; --i) {
+            moves[ply][i] = moves[ply][i - 1];
+        }
+        moves[ply][0] = action;
+    }
+};
 
 Action get_best_action(Board& board, float time_limit_s, TranspositionTable& TT) {
     return timed_iterative_deepening(board, time_limit_s, TT);
@@ -32,6 +60,7 @@ struct MinimaxSharedData {
     std::chrono::steady_clock::time_point deadline;
     std::vector<std::array<Action, VALID_BUFFER_SIZE>> action_buffers;
     TranspositionTable& TT;
+    KillerTable killers;
 
     bool times_up = false;
 };
@@ -199,24 +228,31 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
             }
         }
     }
-    bool moves_generated = false;
-    bool first_searched_action = true;
-    for (int action_i = -1; action_i < int(action_count); action_i++) {
-        Action action;
-        if (action_i == -1) {
-            if (!has_legal_TTaction) {
-                continue;
-            }
-            action = TTaction;
-        } else {
-            if (!moves_generated) {
-                moves_generated = true;
-            }
-            action = buffer[usize(action_i)];
-            if (has_legal_TTaction && action == TTaction) {
-                continue;
+    usize next_action_index = 0;
+    auto prioritize_action = [&](Action candidate) {
+        if (candidate.kind == ActionKind::PASS) {
+            return;
+        }
+        for (usize action_i = next_action_index; action_i < action_count; ++action_i) {
+            if (buffer[action_i] == candidate) {
+                std::swap(buffer[next_action_index], buffer[action_i]);
+                ++next_action_index;
+                return;
             }
         }
+    };
+    if (has_legal_TTaction) {
+        prioritize_action(TTaction);
+    }
+    if (!d.is_pv && d.search_depth < shared_data.killers.moves.size()) {
+        for (Action killer : shared_data.killers.moves[d.search_depth]) {
+            prioritize_action(killer);
+        }
+    }
+
+    bool first_searched_action = true;
+    for (usize action_i = 0; action_i < action_count; action_i++) {
+        const Action action = buffer[action_i];
 
         if (!board.do_action(action)) {
             SPDLOG_DEBUG("err: unable to do action {}", action_debug_string(action));
@@ -257,6 +293,9 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         }
 
         if (d.beta <= d.alpha) {
+            if (!d.is_pv) {
+                shared_data.killers.store(d.search_depth, action);
+            }
             break;
         }
     }
@@ -301,10 +340,12 @@ Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable&
         .deadline = deadline,
         .action_buffers = std::vector<std::array<Action, VALID_BUFFER_SIZE>>(MAX_SEARCH_DEPTH),
         .TT = TT,
+        .killers = {},
     };
 
     MinimaxOutput output;
     for (int root_depth = 1; true; root_depth++) {
+        shared_data.killers.clear();
         Value score_so_far = 0;
         if (best_score == MIN_SCORE) {
             const ProbeResult root_tt = TT.probe(board.full_hash());
