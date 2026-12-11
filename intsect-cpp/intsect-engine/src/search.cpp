@@ -17,13 +17,16 @@
 #include <float.h>
 #include <spdlog/spdlog.h>
 #include <string>
+#include <vector>
 
 namespace intsect {
 
 struct KillerTable {
     std::array<std::array<Action, KILLERS_PER_PLY>, MAX_SEARCH_DEPTH> moves;
 
-    KillerTable() { clear(); }
+    KillerTable() {
+        clear();
+    }
 
     void clear() {
         for (auto& ply_moves : moves) {
@@ -47,8 +50,21 @@ struct KillerTable {
     }
 };
 
+[[nodiscard]] bool contains_action(const std::vector<Action>& actions, const Action& action) {
+    return std::find(actions.begin(), actions.end(), action) != actions.end();
+}
+
 Action get_best_action(Board& board, float time_limit_s, TranspositionTable& TT) {
-    return timed_iterative_deepening(board, time_limit_s, TT);
+    const Action action = timed_iterative_deepening(board, time_limit_s, TT);
+    const std::vector<Action> valid_actions = get_valid_actions(board);
+    if (contains_action(valid_actions, action) || valid_actions.empty()) {
+        return action;
+    }
+
+    // Should never happen. Re-searching would overrun the time limit, so play the first legal move.
+    SPDLOG_ERROR("search returned illegal action {}, playing the first legal action instead",
+                 action_debug_string(action));
+    return valid_actions.front();
 }
 
 Action timed_iterative_deepening(Board& board, float time_limit_s, TranspositionTable& TT) {
@@ -162,10 +178,9 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         TTaction = res.data.action;
         // if the hit was deep enough then we can use the score for a direct result or alpha/beta
         // update, depending on the bound type
-        // Do not use the TT at the root lvl so we always return a valid move
-
-        // to test: d.search_depth != 0 &&
-        if (res.data.depth >= d.depth_to_go) {
+        // Never cut off at the root (search_depth == 0) so we always return a move that was
+        // searched in this position, even if the TT hit is a hash collision.
+        if (d.search_depth != 0 && res.data.depth >= d.depth_to_go) {
             if (res.data.bound == Bound::EXACT) {
                 return {.best_action = res.data.action, .best_score = res.data.score};
             } else if (res.data.bound == Bound::UPPER_BOUND) {

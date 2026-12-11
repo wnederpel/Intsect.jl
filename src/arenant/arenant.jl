@@ -46,9 +46,19 @@ function spawn_and_greet(spec::EngineSpec; debug=false)
     return proc
 end
 
-function read_until_ok(proc, engine_name; timeout_s=5.0, debug=false, context="")
+"""
+    read_until_ok(proc, engine_name; timeout_s=5.0, debug=false, context="", fail_on_error=false)
+
+Reads engine output until the `ok` line. With `fail_on_error`, an `err`/`invalidmove` reply
+makes this throw once the trailing `ok` has been consumed, so the pipe stays in sync.
+Without it, an engine that rejects a move silently falls out of sync with the arena.
+"""
+function read_until_ok(
+    proc, engine_name; timeout_s=5.0, debug=false, context="", fail_on_error=false
+)
     start_time = time()
     last_line = ""
+    error_line = ""
     while (time() - start_time) < timeout_s
         if Base.process_exited(proc)
             break
@@ -56,9 +66,17 @@ function read_until_ok(proc, engine_name; timeout_s=5.0, debug=false, context=""
         line = strip(readline(proc))
         debug && println("[DEBUG] $engine_name $context: $line")
         last_line = line
+        if fail_on_error &&
+            isempty(error_line) &&
+            (startswith(line, "invalidmove") || startswith(line, "err"))
+            error_line = line
+        end
         if startswith(line, "ok")
             finish_read = time()
             debug && println("[DEBUG] time $context = $(finish_read - start_time)")
+            if !isempty(error_line)
+                error("engine rejected a command during $context: $error_line")
+            end
             return true
         end
     end
@@ -199,7 +217,12 @@ function play_one_match(
                 write(engine, "newgame $game_state\n")
                 flush(engine)
                 read_until_ok(
-                    engine, engine_names[i]; timeout_s=10.0, debug=debug, context="newgame"
+                    engine,
+                    engine_names[i];
+                    timeout_s=10.0,
+                    debug=debug,
+                    context="newgame",
+                    fail_on_error=true,
                 )
             end
         end
@@ -297,27 +320,36 @@ function play_one_match(
         # Update game state
         game_state = game_state * ";" * best_move
 
-        # Send the move to both engines
+        # Send the move to both engines. Read both replies before reporting a rejection so the
+        # reused engine pipes do not keep an unread reply for the next game.
         debug && println("[DEBUG] Sending play command to both engines: $best_move")
+        play_error = nothing
         for engine in [current_engine, other_engine]
             engine_i = engine == engine1 ? 1 : 2
             if !is_source[engine_i]
-                with_engine_context(engine_names[engine_i]) do
-                    write(engine, "play $best_move\n")
-                    debug && println("[DEBUG] Sending play to engine $engine_i")
-                    flush(engine)
-                    read_until_ok(
-                        engine,
-                        engine_names[engine_i];
-                        timeout_s=10.0,
-                        debug=debug,
-                        context="play",
-                    )
+                try
+                    with_engine_context(engine_names[engine_i]) do
+                        write(engine, "play $best_move\n")
+                        debug && println("[DEBUG] Sending play to engine $engine_i")
+                        flush(engine)
+                        read_until_ok(
+                            engine,
+                            engine_names[engine_i];
+                            timeout_s=10.0,
+                            debug=debug,
+                            context="play $best_move",
+                            fail_on_error=true,
+                        )
+                    end
+                catch e
+                    e isa InterruptException && rethrow()
+                    play_error === nothing && (play_error = e)
                 end
             else
                 debug && println("[DEBUG] Engine $engine_i play response: ok")
             end
         end
+        play_error === nothing || throw(play_error)
         debug && println("[DEBUG] Play commands complete")
 
         # Switch players
