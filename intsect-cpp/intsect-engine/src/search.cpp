@@ -104,6 +104,8 @@ struct MinimaxSharedData {
     std::vector<std::array<Action, VALID_BUFFER_SIZE>> action_buffers;
     TranspositionTable& TT;
     KillerTable killers;
+    // Previous iteration's runner-up root move; tried early at the root of the next iteration
+    Action root_second_best;
 
     bool times_up = false;
 };
@@ -288,6 +290,10 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
     if (has_legal_TTaction) {
         prioritize_action(TTaction);
     }
+    // At the root, also try last iteration's second best move early, not just the best one
+    if (d.search_depth == 0) {
+        prioritize_action(shared_data.root_second_best);
+    }
     if (!d.is_pv && d.search_depth < shared_data.killers.moves.size()) {
         for (Action killer : shared_data.killers.moves[d.search_depth]) {
             prioritize_action(killer);
@@ -385,6 +391,7 @@ Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable&
                               std::chrono::duration<float>(time_limit_s));
 
     Action best_action = Action();
+    Action second_best_action = Action();
     [[maybe_unused]] Value best_score = MIN_SCORE;
 
     MinimaxSharedData shared_data = MinimaxSharedData{
@@ -392,11 +399,13 @@ Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable&
         .action_buffers = std::vector<std::array<Action, VALID_BUFFER_SIZE>>(MAX_SEARCH_DEPTH),
         .TT = TT,
         .killers = {},
+        .root_second_best = Action(),
     };
 
     MinimaxOutput output;
     for (int root_depth = 1; true; root_depth++) {
         shared_data.killers.clear();
+        shared_data.root_second_best = second_best_action;
         Value score_so_far = 0;
         if (best_score == MIN_SCORE) {
             const ProbeResult root_tt = TT.probe(board.full_hash());
@@ -457,6 +466,10 @@ Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable&
         if ((!shared_data.times_up || output.best_score != MIN_SCORE) && exact_result) {
             SPDLOG_TRACE("updating best action and best score to {}, {}",
                          move_string_from_action(board, output.best_action), output.best_score);
+            if (output.best_action != best_action && best_action.kind != ActionKind::PASS) {
+                // The move that was best until now becomes the second best
+                second_best_action = best_action;
+            }
             best_action = output.best_action;
             best_score = output.best_score;
         }
