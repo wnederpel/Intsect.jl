@@ -292,6 +292,13 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         for (Action killer : shared_data.killers.moves[d.search_depth]) {
             prioritize_action(killer);
         }
+        // Same-side killers: two plies up it is the same side to move, so its killers are likely
+        // good here too (mirrors same_side_ply = max(1, ply - 2) in the Julia search).
+        if (d.search_depth >= 2) {
+            for (Action killer : shared_data.killers.moves[d.search_depth - 2]) {
+                prioritize_action(killer);
+            }
+        }
     }
 
     bool first_searched_action = true;

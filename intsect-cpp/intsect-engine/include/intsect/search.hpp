@@ -5,7 +5,9 @@
 
 namespace intsect {
 
-inline constexpr std::size_t KILLERS_PER_PLY = 2;
+// With the same-side lookup at search_depth - 2 (see minimax), each node effectively sees killers
+// from two plies, so 4 slots per ply gives up to 8 killer candidates per node.
+inline constexpr std::size_t KILLERS_PER_PLY = 4;
 static_assert(KILLERS_PER_PLY > 0);
 
 struct SearchConstants {
