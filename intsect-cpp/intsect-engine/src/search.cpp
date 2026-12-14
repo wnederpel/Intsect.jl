@@ -21,6 +21,33 @@
 
 namespace intsect {
 
+// Mate scores (|score| >= MATE_SCORE_THRESHOLD) are stored in the TT relative to the root ply,
+// so that a TT hit at a different search depth still yields the correct mate distance.
+inline constexpr Value MATE_SCORE_THRESHOLD = CHECK_MATE - MAX_SEARCH_DEPTH;
+
+// Score from the perspective of the node at search_depth -> score relative to the root, for storage.
+[[nodiscard]] Value mate_score_to_tt(Value score, usize search_depth) {
+    int s = int(score);
+    if (s >= int(MATE_SCORE_THRESHOLD)) {
+        s += int(search_depth);
+    } else if (s <= -int(MATE_SCORE_THRESHOLD)) {
+        s -= int(search_depth);
+    }
+    return Value(std::clamp(s, int(MIN_SCORE), int(MAX_SCORE)));
+}
+
+// Score relative to the root, as stored in the TT -> score from the perspective of the node at
+// search_depth.
+[[nodiscard]] Value mate_score_from_tt(Value score, usize search_depth) {
+    int s = int(score);
+    if (s >= int(MATE_SCORE_THRESHOLD)) {
+        s -= int(search_depth);
+    } else if (s <= -int(MATE_SCORE_THRESHOLD)) {
+        s += int(search_depth);
+    }
+    return Value(std::clamp(s, int(MIN_SCORE), int(MAX_SCORE)));
+}
+
 struct KillerTable {
     std::array<std::array<Action, KILLERS_PER_PLY>, MAX_SEARCH_DEPTH> moves;
 
@@ -176,25 +203,27 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
     // if the hash was not found we don't care, but we can overwrite at the end of the function
     if (res.hit) {
         TTaction = res.data.action;
+        // Mate scores are stored relative to the root, convert to this node's perspective
+        const Value tt_score = mate_score_from_tt(res.data.score, d.search_depth);
         // if the hit was deep enough then we can use the score for a direct result or alpha/beta
         // update, depending on the bound type
         // Never cut off at the root (search_depth == 0) so we always return a move that was
         // searched in this position, even if the TT hit is a hash collision.
         if (d.search_depth != 0 && res.data.depth >= d.depth_to_go) {
             if (res.data.bound == Bound::EXACT) {
-                return {.best_action = res.data.action, .best_score = res.data.score};
+                return {.best_action = res.data.action, .best_score = tt_score};
             } else if (res.data.bound == Bound::UPPER_BOUND) {
-                if (res.data.score < d.beta) {
-                    d.beta = res.data.score;
+                if (tt_score < d.beta) {
+                    d.beta = tt_score;
                 }
             } else if (res.data.bound == Bound::LOWER_BOUND) {
-                if (res.data.score > d.alpha) {
-                    d.alpha = res.data.score;
+                if (tt_score > d.alpha) {
+                    d.alpha = tt_score;
                 }
             }
             // since we updated alpha, we may be able to return early
             if (d.alpha >= d.beta) {
-                return {.best_action = res.data.action, .best_score = res.data.score};
+                return {.best_action = res.data.action, .best_score = tt_score};
             }
         }
     }
@@ -326,7 +355,7 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         TTData{
             .action = best_action_this_lvl,
             .key = u16(curr_hash >> (64 - 16)),
-            .score = score_this_lvl,
+            .score = mate_score_to_tt(score_this_lvl, d.search_depth),
             .depth = u8(d.depth_to_go),
             .generation = shared_data.TT.generation,
             .bound = bound,
