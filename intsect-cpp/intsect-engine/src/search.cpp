@@ -25,7 +25,8 @@ namespace intsect {
 // so that a TT hit at a different search depth still yields the correct mate distance.
 inline constexpr Value MATE_SCORE_THRESHOLD = CHECK_MATE - MAX_SEARCH_DEPTH;
 
-// Score from the perspective of the node at search_depth -> score relative to the root, for storage.
+// Any mate score that has has the current ply subtracted or added to force quick finishes gets get
+// ply added/subtracted again so that the result can be used in different positions
 [[nodiscard]] Value mate_score_to_tt(Value score, usize search_depth) {
     int s = int(score);
     if (s >= int(MATE_SCORE_THRESHOLD)) {
@@ -36,8 +37,8 @@ inline constexpr Value MATE_SCORE_THRESHOLD = CHECK_MATE - MAX_SEARCH_DEPTH;
     return Value(std::clamp(s, int(MIN_SCORE), int(MAX_SCORE)));
 }
 
-// Score relative to the root, as stored in the TT -> score from the perspective of the node at
-// search_depth.
+// Any mate score has to get it's ply subtracted/added again because to force quick finishes, see
+// mate_score_to_tt
 [[nodiscard]] Value mate_score_from_tt(Value score, usize search_depth) {
     int s = int(score);
     if (s >= int(MATE_SCORE_THRESHOLD)) {
@@ -297,13 +298,6 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
     if (!d.is_pv && d.search_depth < shared_data.killers.moves.size()) {
         for (Action killer : shared_data.killers.moves[d.search_depth]) {
             prioritize_action(killer);
-        }
-        // Same-side killers: two plies up it is the same side to move, so its killers are likely
-        // good here too (mirrors same_side_ply = max(1, ply - 2) in the Julia search).
-        if (d.search_depth >= 2) {
-            for (Action killer : shared_data.killers.moves[d.search_depth - 2]) {
-                prioritize_action(killer);
-            }
         }
     }
 

@@ -7,6 +7,6 @@ intsect:
   # - source
   []
 existing_engines:
-  - intsect-cli-1.1-wider-aspiration
-  - intsect-cli-1.1-killer-moves
+  - intsect-cli-1.0
+  - intsect-cli-1.1
   # - intsect-cli-1.1-checkmate-fix`asd
