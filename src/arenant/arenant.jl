@@ -385,7 +385,7 @@ end
 Reads starting positions from a file where each line contains moves separated by semicolons.
 Returns a vector of position strings.
 """
-function read_positions(filepath::String)
+function read_positions(filepath::String, max_games::Int)
     positions = String[]
     if !isfile(filepath)
         @warn "Position file not found: $filepath"
@@ -401,7 +401,7 @@ function read_positions(filepath::String)
         end
     end
 
-    return positions
+    return positions[begin:max_games]
 end
 
 """
@@ -467,6 +467,7 @@ function faceoff(
     engine1::EngineSpec,
     engine2::EngineSpec;
     time_limit_s=1,
+    max_games=500,
     positions_file="./starting_positions.txt",
     debug=false,
     results_path=nothing,
@@ -480,7 +481,7 @@ function faceoff(
     println("Engine 2: $engine2_name")
     println("="^70 * "\n")
     # Read starting positions
-    positions = read_positions(positions_file)
+    positions = read_positions(positions_file, max_games)
 
     # Spawn engines once and reuse across all games
     proc1 = !engine1.is_source ? spawn_and_greet(engine1; debug=full_debug) : nothing
@@ -492,7 +493,7 @@ function faceoff(
     errors_log = String[]
 
     # Play each position with both color assignments
-    for (pos_idx, position) in enumerate(positions[begin:300])
+    for (pos_idx, position) in enumerate(positions)
         println("Position $pos_idx")
         # Try each position 3 times for less randomness
         # The randomness of timing should make sure the games are different

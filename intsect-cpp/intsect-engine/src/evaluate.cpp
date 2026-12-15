@@ -52,20 +52,28 @@ namespace intsect {
         return 0.0F;
     }
 
-    float score = 0.0F;
     int free_spots = 0;
+    for (int n : all_neighs(queen_loc)) {
+        if (board.get_tile_on_board(n) == EMPTY_TILE) {
+            ++free_spots;
+        }
+    }
+
+    // An empty neighbour is an escape square for the queen: good while she can move.
+    float score = 2.0F * static_cast<float>(free_spots);
     float pillbug_bonus = 20.0F;
     for (int n : all_neighs(queen_loc)) {
         const u8 tile = board.get_tile_on_board(n);
         if (tile == EMPTY_TILE) {
-            ++free_spots;
-            score += 2.0F;
             continue;
         }
 
         if (get_tile_color(tile) == color) {
             const Bug bug = get_tile_bug(tile);
-            if (bug == Bug::PILLBUG || bug == Bug::MOSQUITO) {
+            // A pillbug/mosquito next to the own queen is only a real asset when the queen
+            // is actually in danger (few free spots left); otherwise it is just a piece.
+            // This removes a +20 cliff from quiet-looking placements next to the queen.
+            if ((bug == Bug::PILLBUG || bug == Bug::MOSQUITO) && free_spots <= 2) {
                 score += pillbug_bonus;
                 pillbug_bonus = 0.0F;
             }
@@ -78,7 +86,10 @@ namespace intsect {
     }
 
     if (get_tile_bug(queen_tile) != Bug::QUEEN) {
-        score -= static_cast<float>(5 * free_spots);
+        // Queen is covered and cannot use her free neighbours to escape: every free
+        // neighbour is a hole the attacker can fill next. Saturate the penalty so a
+        // single cover/uncover move cannot swing the eval by up to 5*6*queen_safety_factor.
+        score -= 5.0F * static_cast<float>(std::min(free_spots, 3));
     }
 
     return score;
