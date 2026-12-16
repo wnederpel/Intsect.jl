@@ -9,6 +9,10 @@ source of truth when the two differ. Known differences: C++ scores in integer ce
 units (`Value = i16`, `evaluate_board` returns `lround(score*100)`), has null-move pruning,
 aspiration windows and ply-adjusted mate scores; the Julia code uses `Float32`/`Inf32`.
 
+## Test guide
+
+When running the unit tests, you normally can skip the perf test (`intsect-cpp/intsect-test/unit/perft_diff_test.cpp`) because they are quite slow, they will be ran in the CI pipeline. 
+
 ## Repo map (C++ codebase)
 
 `intsect-cpp/` is a CMake 3.24+ project (Clang, C++23; deps fetched via FetchContent:
