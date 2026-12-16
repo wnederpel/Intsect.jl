@@ -1,0 +1,712 @@
+// C++ port of the Julia arenant (src/arenant/arenant.jl). See arenant.hpp for
+// the deliberate differences (binary engines only, "latest" entry, timeouts on
+// fail_on_error commands are game errors).
+
+#include "intsect_arenant/arenant.hpp"
+
+#include "intsect/board.hpp"
+#include "intsect/game_string.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+
+namespace intsect::arenant {
+
+namespace {
+
+std::string strip(const std::string& s) {
+    const std::string_view ws = " \t\n\r";
+    const size_t first = s.find_first_not_of(ws);
+    if (first == std::string::npos)
+        return {};
+    const size_t last = s.find_last_not_of(ws);
+    return s.substr(first, last - first + 1);
+}
+
+std::string to_lower(std::string s) {
+    for (char& c : s)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+bool starts_with(const std::string& s, const std::string& prefix) {
+    return s.size() >= prefix.size() && s.compare(0, prefix.size(), prefix) == 0;
+}
+
+std::vector<std::string> split_on(const std::string& s, char delim) {
+    std::vector<std::string> parts;
+    std::istringstream iss(s);
+    std::string token;
+    while (std::getline(iss, token, delim))
+        parts.push_back(token);
+    return parts;
+}
+
+std::string unquote(std::string s) {
+    s = strip(s);
+    if (s.size() >= 2 && ((s.front() == '"' && s.back() == '"') ||
+                          (s.front() == '\'' && s.back() == '\'')))
+        return s.substr(1, s.size() - 2);
+    return s;
+}
+
+std::string remove_extension_exe(const std::string& filename) {
+    if (filename.size() > 4 && to_lower(filename.substr(filename.size() - 4)) == ".exe")
+        return filename.substr(0, filename.size() - 4);
+    return filename;
+}
+
+bool is_directory(const std::string& p) {
+    std::error_code ec;
+    return std::filesystem::is_directory(std::filesystem::path(p), ec);
+}
+
+bool is_file(const std::string& p) {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(std::filesystem::path(p), ec);
+}
+
+std::string normalize_path(const std::string& p) {
+    return std::filesystem::path(p).lexically_normal().string();
+}
+
+double elapsed_since(std::chrono::steady_clock::time_point start) {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
+// Julia's round(x, digits=1) (half to even) followed by string interpolation.
+std::string percent(int part, int total) {
+    const double x = static_cast<double>(part) * 100.0 / static_cast<double>(total);
+    const double rounded = std::nearbyint(x * 10.0) / 10.0;
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%.1f", rounded);
+    return buf;
+}
+
+} // namespace
+
+// ---- Pure helpers ----
+
+std::map<std::string, std::vector<std::string>> parse_engines_yaml(const std::string& text) {
+    std::map<std::string, std::vector<std::string>> out;
+    std::string current_key;
+    for (const std::string& raw_line : split_on(text, '\n')) {
+        // Strip comments: the engines file never uses '#' inside values.
+        std::string line = raw_line;
+        const size_t hash = line.find('#');
+        if (hash != std::string::npos)
+            line = line.substr(0, hash);
+        line = strip(line);
+        if (line.empty())
+            continue;
+        if (line.front() == '-') {
+            if (!current_key.empty())
+                out[current_key].push_back(unquote(strip(line.substr(1))));
+            continue;
+        }
+        const size_t colon = line.find(':');
+        if (colon == std::string::npos)
+            continue;
+        current_key = strip(line.substr(0, colon));
+        const std::string rest = strip(line.substr(colon + 1));
+        if (rest.empty()) {
+            out[current_key]; // ensure the key exists; items may follow
+        } else if (rest == "[]") {
+            out[current_key] = {};
+        } else if (rest.front() == '[' && rest.back() == ']') {
+            std::vector<std::string> items;
+            for (const std::string& item : split_on(rest.substr(1, rest.size() - 2), ',')) {
+                const std::string v = unquote(item);
+                if (!v.empty())
+                    items.push_back(v);
+            }
+            out[current_key] = items;
+        } else {
+            out[current_key] = {unquote(rest)};
+        }
+    }
+    return out;
+}
+
+int compare_versions(std::string_view a, std::string_view b) {
+    const std::vector<std::string> pa = split_on(std::string(a), '.');
+    const std::vector<std::string> pb = split_on(std::string(b), '.');
+    const size_t n = std::max(pa.size(), pb.size());
+    for (size_t i = 0; i < n; ++i) {
+        const std::string sa = i < pa.size() ? pa[i] : "0";
+        const std::string sb = i < pb.size() ? pb[i] : "0";
+        // Leading digits form the numeric part; the rest is a lexical suffix.
+        size_t da = 0, db = 0;
+        while (da < sa.size() && std::isdigit(static_cast<unsigned char>(sa[da])))
+            ++da;
+        while (db < sb.size() && std::isdigit(static_cast<unsigned char>(sb[db])))
+            ++db;
+        if (da != db)
+            return da < db ? -1 : 1;
+        if (da > 0 && sa.substr(0, da) != sb.substr(0, db))
+            return sa.substr(0, da) < sb.substr(0, db) ? -1 : 1;
+        const std::string ra = sa.substr(da);
+        const std::string rb = sb.substr(db);
+        if (ra != rb)
+            return ra < rb ? -1 : 1;
+    }
+    return 0;
+}
+
+std::optional<std::string> find_latest_engine(const std::string& engines_dir) {
+    std::error_code ec;
+    if (!std::filesystem::is_directory(std::filesystem::path(engines_dir), ec))
+        return std::nullopt;
+    std::optional<std::string> best;
+    std::string best_version;
+    constexpr std::string_view prefix = "intsect-cli-";
+    for (const auto& entry : std::filesystem::directory_iterator(engines_dir, ec)) {
+        if (!entry.is_regular_file())
+            continue;
+        const std::string filename = entry.path().filename().string();
+        if (!starts_with(filename, std::string(prefix)))
+            continue;
+        std::string version = filename.substr(prefix.size());
+        if (version.size() > 4 && to_lower(version.substr(version.size() - 4)) == ".exe")
+            version = version.substr(0, version.size() - 4);
+        if (version.empty() || !std::isdigit(static_cast<unsigned char>(version.front())))
+            continue;
+        if (!best.has_value() || compare_versions(version, best_version) > 0) {
+            best = entry.path().string();
+            best_version = version;
+        }
+    }
+    return best;
+}
+
+std::optional<EngineSpec> parse_engine_entry(const std::string& entry_raw,
+                                            const std::string& engines_dir) {
+    const std::string entry = strip(entry_raw);
+    if (entry.empty())
+        return std::nullopt;
+
+    if (entry == "source") {
+        std::cerr << "Warning: skipping 'source' entry; the C++ arenant only runs engine binaries\n";
+        return std::nullopt;
+    }
+
+    if (entry == "latest") {
+        const auto path = find_latest_engine(engines_dir);
+        if (!path.has_value()) {
+            std::cerr << "Warning: no intsect-cli-<version> engine found in " << engines_dir
+                      << "; skipping 'latest' entry\n";
+            return std::nullopt;
+        }
+        const std::string name =
+            remove_extension_exe(std::filesystem::path(*path).filename().string());
+        return EngineSpec{name, {*path}, *path};
+    }
+
+    const std::vector<std::string> parts = split_on(entry, ' ');
+    if (!parts.empty() && parts[0] == "intsect" && parts.size() >= 2) {
+        // "intsect <folder>": a JuliaC bundle with bin/intsect.exe, run via intsect.bat.
+        std::string folder = strip(entry.substr(entry.find(' ') + 1));
+        const std::filesystem::path folder_path =
+            std::filesystem::path(folder).is_absolute()
+                ? std::filesystem::path(folder)
+                : std::filesystem::path(engines_dir) / folder;
+        const std::string folder_str = normalize_path(folder_path.string());
+        const std::string exe_path = (folder_path / "bin" / "intsect.exe").string();
+        if (!is_directory(folder_str) || !is_file(exe_path)) {
+            std::cerr << "Warning: skipping intsect entry; folder or exe missing: " << folder_str
+                      << '\n';
+            return std::nullopt;
+        }
+        const std::string bat_path = normalize_path((std::filesystem::path(engines_dir) / "intsect.bat").string());
+        std::vector<std::string> cmd;
+#ifdef _WIN32
+        if (is_file(bat_path))
+            cmd = {"cmd.exe", "/c", bat_path, folder_str};
+        else
+            cmd = {exe_path};
+#else
+        cmd = {exe_path};
+#endif
+        std::cout << "running " << exe_path << '\n';
+        const std::string name = "intsect-" + folder_path.filename().string();
+        return EngineSpec{name, cmd, exe_path};
+    }
+
+    const std::filesystem::path p = std::filesystem::path(entry);
+    const std::string path =
+        normalize_path((p.is_absolute() ? p : std::filesystem::path(engines_dir) / p).string());
+    const std::string name = remove_extension_exe(std::filesystem::path(path).filename().string());
+    return EngineSpec{name, {path}, path};
+}
+
+std::vector<EngineSpec> parse_engine_list(const std::vector<std::string>& entries,
+                                          const std::string& engines_dir) {
+    std::vector<EngineSpec> specs;
+    for (const std::string& entry : entries) {
+        auto spec = parse_engine_entry(entry, engines_dir);
+        if (spec.has_value())
+            specs.push_back(std::move(*spec));
+    }
+    return specs;
+}
+
+std::vector<std::string> read_positions(const std::string& filepath) {
+    std::vector<std::string> positions;
+    std::ifstream in(filepath);
+    if (!in) {
+        std::cerr << "Warning: position file not found: " << filepath << '\n';
+        return positions;
+    }
+    std::string line;
+    while (std::getline(in, line)) {
+        line = strip(line);
+        if (!line.empty())
+            positions.push_back(line);
+    }
+    return positions;
+}
+
+std::string format_results_block(const Results& results,
+                                 size_t position_count,
+                                 const std::string& engine1_name,
+                                 const std::string& engine2_name,
+                                 const std::vector<std::string>& errors_log) {
+    std::ostringstream io;
+    const std::string bar(70, '=');
+    io << "\n" << bar << "\n";
+    io << "RESULTS " << engine1_name << " vs " << engine2_name << "\n";
+    io << bar << "\n";
+    io << "Total games played: " << results.total_games << "\n";
+    io << "Total positions: " << position_count << "\n";
+    io << "Errors encountered: " << results.errors << "\n";
+    io << "\n";
+    if (results.total_games > 0) {
+        io << engine1_name << ":\n";
+        io << "  Wins: " << results.engine1 << " / " << results.total_games << " ("
+           << percent(results.engine1, results.total_games) << "%)\n\n";
+        io << engine2_name << ":\n";
+        io << "  Wins: " << results.engine2 << " / " << results.total_games << " ("
+           << percent(results.engine2, results.total_games) << "%)\n\n";
+        io << "Draws: " << results.draws << " / " << results.total_games << " ("
+           << percent(results.draws, results.total_games) << "%)\n";
+    } else {
+        io << "No games completed successfully\n";
+    }
+    if (!errors_log.empty()) {
+        io << "\nERRORS LOG\n";
+        for (const std::string& msg : errors_log)
+            io << msg << "\n";
+    }
+    io << bar << "\n";
+    return io.str();
+}
+
+std::string format_seconds(double value) {
+    // Shortest representation that round-trips, like Julia's Float64 printing.
+    std::string s;
+    for (int prec = 1; prec <= 17; ++prec) {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "%.*g", prec, value);
+        if (std::strtod(buf, nullptr) == value) {
+            s = buf;
+            break;
+        }
+    }
+    if (s.empty())
+        s = "0";
+    if (s.find('.') == std::string::npos && s.find('e') == std::string::npos &&
+        s.find('n') == std::string::npos && s.find('i') == std::string::npos)
+        s += ".0";
+    return s;
+}
+
+// ---- Process-driving logic ----
+
+ReadOkStatus read_until_ok(Process& proc,
+                           const std::string& engine_name,
+                           double timeout_s,
+                           bool debug,
+                           const std::string& context,
+                           bool fail_on_error,
+                           std::string& error_out) {
+    const auto start = std::chrono::steady_clock::now();
+    std::string last_line;
+    std::string error_line;
+    std::string line;
+    while (elapsed_since(start) < timeout_s) {
+        if (proc.has_exited())
+            break;
+        const double remaining = timeout_s - elapsed_since(start);
+        if (!proc.read_line(line, remaining))
+            break;
+        if (debug)
+            std::cout << "[DEBUG] " << engine_name << " " << context << ": " << line << '\n';
+        last_line = line;
+        if (fail_on_error && error_line.empty() &&
+            (starts_with(line, "invalidmove") || starts_with(line, "err")))
+            error_line = line;
+        if (starts_with(line, "ok")) {
+            if (debug)
+                std::cout << "[DEBUG] time " << context << " = " << elapsed_since(start) << '\n';
+            if (!error_line.empty()) {
+                error_out = error_line;
+                return ReadOkStatus::Rejected;
+            }
+            return ReadOkStatus::Ok;
+        }
+    }
+    std::cerr << "Warning: Timeout waiting for ok " << engine_name << " " << context << " "
+              << last_line << '\n';
+    return ReadOkStatus::Timeout;
+}
+
+std::string read_bestmove(Process& proc,
+                         const std::string& engine_name,
+                         double timeout_s,
+                         bool debug) {
+    const auto start = std::chrono::steady_clock::now();
+    std::string best_move;
+    std::string last_line;
+    std::string line;
+    while (elapsed_since(start) < timeout_s) {
+        if (proc.has_exited())
+            break;
+        const double remaining = timeout_s - elapsed_since(start);
+        if (!proc.read_line(line, remaining))
+            break;
+        if (debug)
+            std::cout << "[DEBUG] " << engine_name << " response: " << line << '\n';
+        last_line = line;
+        if (starts_with(line, "ok")) {
+            if (debug)
+                std::cout << "[DEBUG] time reading best move = " << elapsed_since(start) << '\n';
+            return best_move;
+        }
+        if (!line.empty())
+            best_move = line;
+    }
+    std::cerr << "Warning: Timeout waiting for bestmove " << engine_name << " " << last_line
+              << '\n';
+    return best_move;
+}
+
+bool spawn_and_greet(Process& proc, const EngineSpec& spec, bool debug) {
+    if (!proc.spawn(spec.cmd))
+        return false;
+    if (debug)
+        std::cout << "[DEBUG] Reading greeting from " << spec.name << '\n';
+    std::string err;
+    // Best effort, like the Julia original: the return value is not fatal here.
+    read_until_ok(proc, spec.name, 50.0, debug, "greeting", false, err);
+    return true;
+}
+
+void shutdown_engine(Process& proc, const std::string& engine_name, bool debug) {
+    if (debug)
+        std::cout << "[DEBUG] Shutting down engine: " << engine_name << '\n';
+    proc.shutdown(2.0);
+}
+
+MatchResult play_one_match(const EngineSpec& engine1,
+                           const EngineSpec& engine2,
+                           double time_limit_s,
+                           const std::string& starting_position,
+                           bool debug,
+                           Process* proc1_in,
+                           Process* proc2_in) {
+    std::cout << "White: " << engine1.name << " vs Black: " << engine2.name << '\n';
+    const EngineSpec* specs[2] = {&engine1, &engine2};
+    Process owned1;
+    Process owned2;
+    Process* procs[2] = {proc1_in, proc2_in};
+    for (int i = 0; i < 2; ++i) {
+        if (procs[i] == nullptr) {
+            Process& p = (i == 0) ? owned1 : owned2;
+            if (!spawn_and_greet(p, *specs[i], debug)) {
+                std::string cmd_str;
+                for (size_t k = 0; k < specs[i]->cmd.size(); ++k) {
+                    if (k > 0)
+                        cmd_str += ' ';
+                    cmd_str += specs[i]->cmd[k];
+                }
+                return {false,
+                        Color::None,
+                        "Engine " + specs[i]->name + " failed: could not spawn `" + cmd_str + "`"};
+            }
+            procs[i] = &p;
+        }
+    }
+
+    // Start a new game - Base+MLP is standard Hive with all expansions.
+    std::string game_state = "Base+MLP;InProgress;white[1]";
+    if (!starting_position.empty())
+        game_state += ";" + starting_position;
+
+    Board boards[2] = {parse_game_string(game_state), parse_game_string(game_state)};
+
+    for (int i = 0; i < 2; ++i) {
+        if (debug)
+            std::cout << "[DEBUG] Sending newgame to engine " << (i + 1) << ": " << game_state
+                      << '\n';
+        if (!procs[i]->write_line("newgame " + game_state))
+            return {false, Color::None, "Engine " + specs[i]->name + " failed: could not write newgame"};
+        std::string err;
+        const ReadOkStatus st =
+            read_until_ok(*procs[i], specs[i]->name, 10.0, debug, "newgame", true, err);
+        if (st == ReadOkStatus::Rejected)
+            return {false,
+                    Color::None,
+                    "Engine " + specs[i]->name +
+                        " failed: engine rejected a command during newgame: " + err};
+        if (st == ReadOkStatus::Timeout)
+            return {false,
+                    Color::None,
+                    "Engine " + specs[i]->name + " failed: timed out during newgame"};
+    }
+
+    std::vector<std::string> move_history;
+    int cur = 0; // 0 = engine1 (White), 1 = engine2 (Black)
+    constexpr int max_moves = 500;
+    int move_number = 0;
+    while (move_number < max_moves) {
+        ++move_number;
+        if (debug)
+            std::cout << "[DEBUG] Move " << move_number << " starting, "
+                      << (cur == 0 ? "White" : "Black") << " to play\n";
+
+        // Ask the current engine for its best move.
+        const std::string path_lc = to_lower(specs[cur]->path_hint);
+        std::string bestmove_cmd;
+        if (path_lc.find("nokamute") != std::string::npos)
+            bestmove_cmd = "bestmove seconds " + format_seconds(time_limit_s);
+        else
+            bestmove_cmd = "bestmove time 00:00:0" + format_seconds(time_limit_s);
+        if (!procs[cur]->write_line(bestmove_cmd))
+            return {false,
+                    Color::None,
+                    "Engine " + specs[cur]->name + " failed: could not write bestmove"};
+        const double response_timeout_s = std::max(5.0, time_limit_s + 2.0);
+        const std::string best_move =
+            read_bestmove(*procs[cur], specs[cur]->name, response_timeout_s, debug);
+        if (debug)
+            std::cout << "[DEBUG] Bestmove received: " << best_move << '\n';
+
+        if (best_move.empty())
+            break;
+
+        move_history.push_back(best_move);
+
+        // Update the in-process boards with the move.
+        const auto action = action_from_move_string(boards[0], best_move);
+        if (!action.has_value())
+            return {false,
+                    Color::None,
+                    "Engine " + specs[cur]->name + " failed: cannot parse move `" + best_move +
+                        "`"};
+        boards[0].do_action(*action);
+        boards[1].do_action(*action);
+
+        // Check for endgame on the tracked board.
+        if (boards[0].gameover) {
+            std::cout << "=== Game Over ===\n";
+            std::cout << build_game_string(boards[0], move_history, Variant::MLP) << '\n';
+            if (boards[0].victor == Color::White)
+                std::cout << "Winner: White (" << engine1.name << ")\n\n";
+            else if (boards[0].victor == Color::Black)
+                std::cout << "Winner: Black (" << engine2.name << ")\n\n";
+            else
+                std::cout << "Draw between " << engine1.name << " and " << engine2.name << "\n\n";
+            return {true, boards[0].victor, ""};
+        }
+
+        game_state += ";" + best_move;
+
+        // Send the move to both engines, reading both replies before reporting
+        // a rejection so the reused engine pipes stay in sync.
+        std::string play_error;
+        for (int k = 0; k < 2; ++k) {
+            const int i = (k == 0) ? cur : 1 - cur;
+            if (!procs[i]->write_line("play " + best_move) && play_error.empty())
+                play_error = "Engine " + specs[i]->name + " failed: could not write play " +
+                             best_move;
+            std::string err;
+            const ReadOkStatus st = read_until_ok(
+                *procs[i], specs[i]->name, 10.0, debug, "play " + best_move, true, err);
+            if (play_error.empty()) {
+                if (st == ReadOkStatus::Rejected)
+                    play_error = "Engine " + specs[i]->name +
+                                 " failed: engine rejected a command during play " + best_move +
+                                 ": " + err;
+                else if (st == ReadOkStatus::Timeout)
+                    play_error = "Engine " + specs[i]->name + " failed: timed out during play " +
+                                 best_move;
+            }
+        }
+        if (!play_error.empty())
+            return {false, Color::None, play_error};
+
+        cur = 1 - cur;
+    }
+
+    if (move_number >= max_moves)
+        std::cout << "=== Game aborted after " << max_moves << " moves (forced draw) ===\n";
+    return {true, Color::Draw, ""};
+}
+
+Results faceoff(const EngineSpec& engine1,
+                const EngineSpec& engine2,
+                const ArenaOptions& options) {
+    const std::string bar(70, '=');
+    std::cout << "\n" << bar << "\nFaceoff between:\nEngine 1: " << engine1.name
+              << "\nEngine 2: " << engine2.name << "\n" << bar << "\n\n";
+
+    const std::vector<std::string> positions = read_positions(options.positions_file);
+
+    // Spawn the engines once and reuse them across all games.
+    Process proc1;
+    Process proc2;
+    if (!spawn_and_greet(proc1, engine1, options.full_debug) ||
+        !spawn_and_greet(proc2, engine2, options.full_debug)) {
+        std::cerr << "Warning: could not spawn engines for faceoff " << engine1.name << " vs "
+                  << engine2.name << '\n';
+        return {};
+    }
+
+    Results results;
+    std::vector<std::string> errors_log;
+
+    const size_t n = std::min(static_cast<size_t>(options.max_positions), positions.size());
+    for (size_t i = 0; i < n; ++i) {
+        const size_t pos_idx = i + 1;
+        std::cout << "Position " << pos_idx << '\n';
+        for (int rep = 0; rep < options.reps; ++rep) {
+            std::cout << "Starting from " << positions[i] << '\n';
+
+            // Game 1: engine1 as White, engine2 as Black.
+            const MatchResult r1 = play_one_match(
+                engine1, engine2, options.time_limit_s, positions[i], options.full_debug,
+                &proc1, &proc2);
+            if (!r1.ok) {
+                ++results.errors;
+                const std::string msg = "Position " + std::to_string(pos_idx) +
+                                        ", Game 1 (Engine1 White): " + r1.error;
+                errors_log.push_back(msg);
+                std::cerr << "Warning: " << msg << '\n';
+            } else {
+                if (r1.victor == Color::White)
+                    ++results.engine1;
+                else if (r1.victor == Color::Black)
+                    ++results.engine2;
+                else
+                    ++results.draws;
+                ++results.total_games;
+            }
+
+            // Game 2: engine2 as White, engine1 as Black.
+            const MatchResult r2 = play_one_match(
+                engine2, engine1, options.time_limit_s, positions[i], options.full_debug,
+                &proc2, &proc1);
+            if (!r2.ok) {
+                ++results.errors;
+                const std::string msg = "Position " + std::to_string(pos_idx) +
+                                        ", Game 2 (Engine2 White): " + r2.error;
+                errors_log.push_back(msg);
+                std::cerr << "Warning: " << msg << '\n';
+            } else {
+                if (r2.victor == Color::White)
+                    ++results.engine2;
+                else if (r2.victor == Color::Black)
+                    ++results.engine1;
+                else
+                    ++results.draws;
+                ++results.total_games;
+            }
+        }
+
+        if (pos_idx > 5 && pos_idx % 10 == 0)
+            std::cout << format_results_block(
+                results, positions.size(), engine1.name, engine2.name, errors_log);
+    }
+
+    const std::string block =
+        format_results_block(results, positions.size(), engine1.name, engine2.name, errors_log);
+    std::cout << block;
+
+    if (!options.results_path.empty()) {
+        std::ofstream out(options.results_path, std::ios::app);
+        out << block;
+    }
+
+    shutdown_engine(proc1, engine1.name, options.full_debug);
+    shutdown_engine(proc2, engine2.name, options.full_debug);
+    std::cout << bar << '\n';
+    return results;
+}
+
+void run_arena(const ArenaOptions& options) {
+    if (!options.results_path.empty()) {
+        std::ofstream out(options.results_path, std::ios::trunc);
+    }
+
+    std::ifstream in(options.engines_file);
+    if (!in) {
+        std::cerr << "Error: engines file not found: " << options.engines_file << '\n';
+        return;
+    }
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    const auto engines = parse_engines_yaml(ss.str());
+
+    auto get_list = [&engines](const std::string& key) -> std::vector<std::string> {
+        const auto it = engines.find(key);
+        return it != engines.end() ? it->second : std::vector<std::string>{};
+    };
+    const std::vector<std::string> intsect_entries = get_list("intsect");
+    const std::vector<std::string> existing_entries = get_list("existing_engines");
+
+    // Relative engine entries resolve against the engines file's directory,
+    // which is "engines" for the default engines file.
+    std::string engines_dir =
+        std::filesystem::path(options.engines_file).parent_path().string();
+    if (engines_dir.empty())
+        engines_dir = "engines";
+
+    const std::vector<EngineSpec> intsect_specs =
+        parse_engine_list(intsect_entries, engines_dir);
+    const std::vector<EngineSpec> existing_specs =
+        parse_engine_list(existing_entries, engines_dir);
+
+    if (intsect_specs.empty()) {
+        std::cout << "No valid intsect engines found; making external entries fight.\n";
+        for (size_t i = 0; i + 1 < existing_specs.size(); ++i)
+            faceoff(existing_specs[i], existing_specs[i + 1], options);
+        return;
+    }
+
+    // Play each intsect engine against the next one.
+    for (size_t i = 0; i + 1 < intsect_specs.size(); ++i)
+        faceoff(intsect_specs[i], intsect_specs[i + 1], options);
+
+    // Make all existing engines fight the latest intsect.
+    const EngineSpec& latest_intsect = intsect_specs.back();
+    for (const EngineSpec& existing : existing_specs)
+        faceoff(latest_intsect, existing, options);
+
+    // And check if the new engine is better against the existing engines than the
+    // previous build.
+    if (intsect_specs.size() > 1) {
+        const EngineSpec& runner_up_intsect = intsect_specs[intsect_specs.size() - 2];
+        for (const EngineSpec& existing : existing_specs)
+            faceoff(runner_up_intsect, existing, options);
+    }
+}
+
+} // namespace intsect::arenant

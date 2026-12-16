@@ -8,11 +8,13 @@ add_executable(intsect-tests
   unit/board_state_test.cpp
   unit/move_generation_test.cpp
   unit/evaluate_test.cpp
-  unit/perft_diff_test.cpp)
+  unit/perft_diff_test.cpp
+  unit/arenant_test.cpp)
 
 target_link_libraries(intsect-tests PRIVATE
   intsect-tooling
   intsect-engine
+  intsect-arenant-lib
   intsect_options)
 
 # Include doctest as a SYSTEM header so our warnings-as-errors do not fire on

@@ -1,5 +1,9 @@
 name: CI
 
+# Fully Julia-free CI: compile the C++ engine in intsect-cpp/, run its test
+# suite, then run the C++ arenant (intsect-arenant) pitting the freshly built
+# engine against the latest released engine stored in engines/.
+
 on:
   push:
     branches: [main]
@@ -8,71 +12,95 @@ on:
   workflow_dispatch: {}
 
 jobs:
+
   build-and-test:
+
     runs-on: ${{ matrix.os }}
-    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
 
-      - name: Set up Julia
-        uses: julia-actions/setup-julia@v1
-        with:
-          version: '1.12'
-
-      - name: Install build tools (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc
-
-      - name: Instantiate Julia environment
-        run: julia --project=. -e "using Pkg; Pkg.instantiate()"
-
-      - name: Add JuliaC
-        run: julia --project=. -e 'using Pkg; Pkg.add("JuliaC")'
-
-      - name: Run tests
-        if: runner.os == 'Windows'
-        run: julia --project=. -e "using Pkg; Pkg.test()"
-
-      - name: Build with JuliaC
-        env:
-          JULIA_CPU_TARGET: generic
-          JULIA_CC: "gcc -Wl,--no-as-needed -lm"
-        run: julia --project=. --startup-file=no -e "using JuliaC; JuliaC.main(ARGS)" -- --output-exe intsect --bundle build-${{ runner.os }} --trim=no ../Intsect.jl
-
-      - name: Upload build dir
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-${{ runner.os }}
-          path: build-${{ runner.os }}
-
-  arenant-windows:
-    runs-on: windows-latest
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
-    steps:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
           lfs: true
 
-      - name: Set up Julia
-        uses: julia-actions/setup-julia@v1
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang ninja-build
+
+      - name: Put LLVM clang on PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: echo "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+
+      - name: Configure
+        working-directory: intsect-cpp
+        run: cmake --preset release
+
+      - name: Build
+        working-directory: intsect-cpp
+        run: cmake --build --preset release
+
+      - name: Run tests
+        working-directory: intsect-cpp
+        run: ctest --test-dir build/release --output-on-failure
+
+      - name: Upload build dir
+        uses: actions/upload-artifact@v4
         with:
-          version: '1.12'
+          name: build-${{ runner.os }}
+          path: intsect-cpp/build/release
 
-      - name: Instantiate Julia environment
-        run: julia --project=. -e "using Pkg; Pkg.instantiate()"
+  arenant:
 
-      - name: Run Arenant
-        run: julia --project=. --startup-file=no -e 'using Intsect; Intsect.Arenant.run_arena(debug=false, time_limit_s=0.05, full_debug=false, results_path="./arenant_results.txt")'
+    # The released engines in engines/ are Windows binaries, so the matchup
+    # runs on a Windows runner. Report-only: results are printed and uploaded,
+    # the job does not gate on the score.
+    runs-on: windows-latest
+    needs: build-and-test
+    steps:
 
-      - name: Print Arenant results
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Put LLVM clang on PATH
+        shell: pwsh
+        run: echo "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+
+      - name: Configure engine + arenant (fast, no tests)
+        working-directory: intsect-cpp
+        run: cmake --preset fast
+
+      - name: Build engine + arenant
+        working-directory: intsect-cpp
+        run: cmake --build --preset fast
+
+      - name: Write CI engines file (fresh build vs latest stored version)
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:GITHUB_WORKSPACE 'intsect-cpp\build\fast\intsect-cli\intsect-cli.exe'
+          $lines = @('intsect:', "  - '$exe'", 'existing_engines:', '  - latest')
+          Set-Content -Path 'engines/ci-engines.yaml' -Value $lines
+          Write-Host "CI engines file:"
+          Get-Content 'engines/ci-engines.yaml'
+
+      - name: Run arenant (fresh build vs latest released engine)
+        timeout-minutes: 360
+        run: |
+          .\intsect-cpp\build\fast\intsect-arenant\intsect-arenant.exe `
+            --engines-file engines/ci-engines.yaml `
+            --positions-file starting_positions.txt `
+            --results-path arenant_results.txt `
+            --time-limit 0.05
+
+      - name: Print arenant results
         shell: pwsh
         run: |
           Write-Host "Arenant results:"
