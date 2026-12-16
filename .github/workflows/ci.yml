@@ -1,8 +1,13 @@
 name: CI
 
 # Fully Julia-free CI: compile the C++ engine in intsect-cpp/, run its test
-# suite, then run the C++ arenant (intsect-arenant) pitting the freshly built
-# engine against the latest released engine stored in engines/.
+# suite on Ubuntu and Windows, then run the C++ arenant (intsect-arenant) pitting
+# the freshly built engine against the latest released engine stored in engines/.
+#
+# Windows note: the runner image ships LLVM 20, but the image's MSVC STL
+# (VS 18) requires Clang 22+, so the Windows jobs install LLVM 22.1.8 into
+# C:\llvm22 and put it first on PATH for the configure step (the compiler path
+# is recorded absolutely at configure time).
 
 on:
   push:
@@ -33,12 +38,24 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang ninja-build
 
-      - name: Put LLVM clang on PATH (Windows)
+      - name: Install LLVM 22 (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: echo "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+        run: |
+          $installer = Join-Path $env:TEMP "LLVM-22.1.8-win64.exe"
+          Invoke-WebRequest -Uri "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe" -OutFile $installer
+          Start-Process -FilePath $installer -ArgumentList @('/S', '/D=C:\llvm22') -Wait
+          & C:\llvm22\bin\clang++ --version
 
-      - name: Configure
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        working-directory: intsect-cpp
+        env:
+          PATH: C:\llvm22\bin;${{ env.PATH }}
+        run: cmake --preset release
+
+      - name: Configure (Linux)
+        if: runner.os == 'Linux'
         working-directory: intsect-cpp
         run: cmake --preset release
 
@@ -70,12 +87,18 @@ jobs:
         with:
           lfs: true
 
-      - name: Put LLVM clang on PATH
+      - name: Install LLVM 22
         shell: pwsh
-        run: echo "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+        run: |
+          $installer = Join-Path $env:TEMP "LLVM-22.1.8-win64.exe"
+          Invoke-WebRequest -Uri "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe" -OutFile $installer
+          Start-Process -FilePath $installer -ArgumentList @('/S', '/D=C:\llvm22') -Wait
+          & C:\llvm22\bin\clang++ --version
 
       - name: Configure engine + arenant (fast, no tests)
         working-directory: intsect-cpp
+        env:
+          PATH: C:\llvm22\bin;${{ env.PATH }}
         run: cmake --preset fast
 
       - name: Build engine + arenant
