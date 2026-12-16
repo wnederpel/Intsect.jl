@@ -70,12 +70,12 @@ cmake --build --preset fast
 
 Run it from `intsect-cpp/`:
 
-```powershell
-.\build\fast\intsect-arenant\intsect-arenant.exe `
-  --engines-file ../engines/engines.yaml `
-  --positions-file ../starting_positions.txt `
-  --results-path ../arenant_results.txt `
-  --time-limit 0.05
+```bash
+./build/fast/intsect-arenant/intsect-arenant.exe \
+  --engines-file ../engines/engines.yaml \
+  --positions-file ../starting_positions.txt \
+  --results-path ../arenant_results.txt \
+  --time-limit 0.02
 ```
 
 Options: `--engines-file`, `--positions-file`, `--results-path`, `--time-limit`,

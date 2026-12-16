@@ -52,8 +52,8 @@ std::vector<std::string> split_on(const std::string& s, char delim) {
 
 std::string unquote(std::string s) {
     s = strip(s);
-    if (s.size() >= 2 && ((s.front() == '"' && s.back() == '"') ||
-                          (s.front() == '\'' && s.back() == '\'')))
+    if (s.size() >= 2 &&
+        ((s.front() == '"' && s.back() == '"') || (s.front() == '\'' && s.back() == '\'')))
         return s.substr(1, s.size() - 2);
     return s;
 }
@@ -188,13 +188,14 @@ std::optional<std::string> find_latest_engine(const std::string& engines_dir) {
 }
 
 std::optional<EngineSpec> parse_engine_entry(const std::string& entry_raw,
-                                            const std::string& engines_dir) {
+                                             const std::string& engines_dir) {
     const std::string entry = strip(entry_raw);
     if (entry.empty())
         return std::nullopt;
 
     if (entry == "source") {
-        std::cerr << "Warning: skipping 'source' entry; the C++ arenant only runs engine binaries\n";
+        std::cerr
+            << "Warning: skipping 'source' entry; the C++ arenant only runs engine binaries\n";
         return std::nullopt;
     }
 
@@ -214,10 +215,9 @@ std::optional<EngineSpec> parse_engine_entry(const std::string& entry_raw,
     if (!parts.empty() && parts[0] == "intsect" && parts.size() >= 2) {
         // "intsect <folder>": a JuliaC bundle with bin/intsect.exe, run via intsect.bat.
         std::string folder = strip(entry.substr(entry.find(' ') + 1));
-        const std::filesystem::path folder_path =
-            std::filesystem::path(folder).is_absolute()
-                ? std::filesystem::path(folder)
-                : std::filesystem::path(engines_dir) / folder;
+        const std::filesystem::path folder_path = std::filesystem::path(folder).is_absolute()
+                                                      ? std::filesystem::path(folder)
+                                                      : std::filesystem::path(engines_dir) / folder;
         const std::string folder_str = normalize_path(folder_path.string());
         const std::string exe_path = (folder_path / "bin" / "intsect.exe").string();
         if (!is_directory(folder_str) || !is_file(exe_path)) {
@@ -225,7 +225,8 @@ std::optional<EngineSpec> parse_engine_entry(const std::string& entry_raw,
                       << '\n';
             return std::nullopt;
         }
-        const std::string bat_path = normalize_path((std::filesystem::path(engines_dir) / "intsect.bat").string());
+        const std::string bat_path =
+            normalize_path((std::filesystem::path(engines_dir) / "intsect.bat").string());
         std::vector<std::string> cmd;
 #ifdef _WIN32
         if (is_file(bat_path))
@@ -274,9 +275,8 @@ std::vector<std::string> read_positions(const std::string& filepath) {
     return positions;
 }
 
-std::string format_results_block(const Results& results,
-                                 size_t positions_played,
-                                 const std::string& engine1_name,
+std::string format_results_block(const Results& results, size_t positions_played, size_t total_games,
+                                 size_t total_positions, const std::string& engine1_name,
                                  const std::string& engine2_name,
                                  const std::vector<std::string>& errors_log) {
     std::ostringstream io;
@@ -284,8 +284,8 @@ std::string format_results_block(const Results& results,
     io << "\n" << bar << "\n";
     io << "RESULTS " << engine1_name << " vs " << engine2_name << "\n";
     io << bar << "\n";
-    io << "Total games played: " << results.total_games << "\n";
-    io << "Total positions: " << positions_played << "\n";
+    io << "Games played: " << results.total_games << "/" << total_games << "\n";
+    io << "Positions played: " << positions_played << "/" << total_positions << "\n";
     io << "Errors encountered: " << results.errors << "\n";
     io << "\n";
     if (results.total_games > 0) {
@@ -330,12 +330,8 @@ std::string format_seconds(double value) {
 
 // ---- Process-driving logic ----
 
-ReadOkStatus read_until_ok(Process& proc,
-                           const std::string& engine_name,
-                           double timeout_s,
-                           bool debug,
-                           const std::string& context,
-                           bool fail_on_error,
+ReadOkStatus read_until_ok(Process& proc, const std::string& engine_name, double timeout_s,
+                           bool debug, const std::string& context, bool fail_on_error,
                            std::string& error_out) {
     const auto start = std::chrono::steady_clock::now();
     std::string last_line;
@@ -368,10 +364,8 @@ ReadOkStatus read_until_ok(Process& proc,
     return ReadOkStatus::Timeout;
 }
 
-std::string read_bestmove(Process& proc,
-                         const std::string& engine_name,
-                         double timeout_s,
-                         bool debug) {
+std::string read_bestmove(Process& proc, const std::string& engine_name, double timeout_s,
+                          bool debug) {
     const auto start = std::chrono::steady_clock::now();
     std::string best_move;
     std::string last_line;
@@ -415,13 +409,9 @@ void shutdown_engine(Process& proc, const std::string& engine_name, bool debug) 
     proc.shutdown(2.0);
 }
 
-MatchResult play_one_match(const EngineSpec& engine1,
-                           const EngineSpec& engine2,
-                           double time_limit_s,
-                           const std::string& starting_position,
-                           bool debug,
-                           Process* proc1_in,
-                           Process* proc2_in) {
+MatchResult play_one_match(const EngineSpec& engine1, const EngineSpec& engine2,
+                           double time_limit_s, const std::string& starting_position, bool debug,
+                           Process* proc1_in, Process* proc2_in) {
     std::cout << "White: " << engine1.name << " vs Black: " << engine2.name << '\n';
     const EngineSpec* specs[2] = {&engine1, &engine2};
     Process owned1;
@@ -437,8 +427,7 @@ MatchResult play_one_match(const EngineSpec& engine1,
                         cmd_str += ' ';
                     cmd_str += specs[i]->cmd[k];
                 }
-                return {false,
-                        Color::None,
+                return {false, Color::None,
                         "Engine " + specs[i]->name + " failed: could not spawn `" + cmd_str + "`"};
             }
             procs[i] = &p;
@@ -457,18 +446,17 @@ MatchResult play_one_match(const EngineSpec& engine1,
             std::cout << "[DEBUG] Sending newgame to engine " << (i + 1) << ": " << game_state
                       << '\n';
         if (!procs[i]->write_line("newgame " + game_state))
-            return {false, Color::None, "Engine " + specs[i]->name + " failed: could not write newgame"};
+            return {false, Color::None,
+                    "Engine " + specs[i]->name + " failed: could not write newgame"};
         std::string err;
         const ReadOkStatus st =
             read_until_ok(*procs[i], specs[i]->name, 10.0, debug, "newgame", true, err);
         if (st == ReadOkStatus::Rejected)
-            return {false,
-                    Color::None,
+            return {false, Color::None,
                     "Engine " + specs[i]->name +
                         " failed: engine rejected a command during newgame: " + err};
         if (st == ReadOkStatus::Timeout)
-            return {false,
-                    Color::None,
+            return {false, Color::None,
                     "Engine " + specs[i]->name + " failed: timed out during newgame"};
     }
 
@@ -490,8 +478,7 @@ MatchResult play_one_match(const EngineSpec& engine1,
         else
             bestmove_cmd = "bestmove time 00:00:0" + format_seconds(time_limit_s);
         if (!procs[cur]->write_line(bestmove_cmd))
-            return {false,
-                    Color::None,
+            return {false, Color::None,
                     "Engine " + specs[cur]->name + " failed: could not write bestmove"};
         const double response_timeout_s = std::max(5.0, time_limit_s + 2.0);
         const std::string best_move =
@@ -507,8 +494,7 @@ MatchResult play_one_match(const EngineSpec& engine1,
         // Update the in-process boards with the move.
         const auto action = action_from_move_string(boards[0], best_move);
         if (!action.has_value())
-            return {false,
-                    Color::None,
+            return {false, Color::None,
                     "Engine " + specs[cur]->name + " failed: cannot parse move `" + best_move +
                         "`"};
         boards[0].do_action(*action);
@@ -535,19 +521,19 @@ MatchResult play_one_match(const EngineSpec& engine1,
         for (int k = 0; k < 2; ++k) {
             const int i = (k == 0) ? cur : 1 - cur;
             if (!procs[i]->write_line("play " + best_move) && play_error.empty())
-                play_error = "Engine " + specs[i]->name + " failed: could not write play " +
-                             best_move;
+                play_error =
+                    "Engine " + specs[i]->name + " failed: could not write play " + best_move;
             std::string err;
-            const ReadOkStatus st = read_until_ok(
-                *procs[i], specs[i]->name, 10.0, debug, "play " + best_move, true, err);
+            const ReadOkStatus st = read_until_ok(*procs[i], specs[i]->name, 10.0, debug,
+                                                  "play " + best_move, true, err);
             if (play_error.empty()) {
                 if (st == ReadOkStatus::Rejected)
                     play_error = "Engine " + specs[i]->name +
                                  " failed: engine rejected a command during play " + best_move +
                                  ": " + err;
                 else if (st == ReadOkStatus::Timeout)
-                    play_error = "Engine " + specs[i]->name + " failed: timed out during play " +
-                                 best_move;
+                    play_error =
+                        "Engine " + specs[i]->name + " failed: timed out during play " + best_move;
             }
         }
         if (!play_error.empty())
@@ -561,12 +547,12 @@ MatchResult play_one_match(const EngineSpec& engine1,
     return {true, Color::Draw, ""};
 }
 
-Results faceoff(const EngineSpec& engine1,
-                const EngineSpec& engine2,
-                const ArenaOptions& options) {
+Results faceoff(const EngineSpec& engine1, const EngineSpec& engine2, const ArenaOptions& options) {
     const std::string bar(70, '=');
-    std::cout << "\n" << bar << "\nFaceoff between:\nEngine 1: " << engine1.name
-              << "\nEngine 2: " << engine2.name << "\n" << bar << "\n\n";
+    std::cout << "\n"
+              << bar << "\nFaceoff between:\nEngine 1: " << engine1.name
+              << "\nEngine 2: " << engine2.name << "\n"
+              << bar << "\n\n";
 
     const std::vector<std::string> positions = read_positions(options.positions_file);
 
@@ -584,6 +570,13 @@ Results faceoff(const EngineSpec& engine1,
     std::vector<std::string> errors_log;
 
     const size_t n = std::min(static_cast<size_t>(options.max_positions), positions.size());
+    // Planned totals for the played/total display: every capped position gets
+    // `reps` games, unless --max-games lowers the cap.
+    const size_t planned_games = n * static_cast<size_t>(options.reps);
+    const size_t total_games = options.max_games > 0
+                                    ? std::min(planned_games, static_cast<size_t>(options.max_games))
+                                    : planned_games;
+    const size_t total_positions = n;
     // Games attempted so far (successful + errored); the --max-games cap applies to these.
     auto games_attempted = [&results]() { return results.total_games + results.errors; };
     auto cap_reached = [options, &games_attempted]() {
@@ -599,13 +592,12 @@ Results faceoff(const EngineSpec& engine1,
             std::cout << "Starting from " << positions[i] << '\n';
 
             // Game 1: engine1 as White, engine2 as Black.
-            const MatchResult r1 = play_one_match(
-                engine1, engine2, options.time_limit_s, positions[i], options.full_debug,
-                &proc1, &proc2);
+            const MatchResult r1 = play_one_match(engine1, engine2, options.time_limit_s,
+                                                  positions[i], options.full_debug, &proc1, &proc2);
             if (!r1.ok) {
                 ++results.errors;
-                const std::string msg = "Position " + std::to_string(pos_idx) +
-                                        ", Game 1 (Engine1 White): " + r1.error;
+                const std::string msg =
+                    "Position " + std::to_string(pos_idx) + ", Game 1 (Engine1 White): " + r1.error;
                 errors_log.push_back(msg);
                 std::cerr << "Warning: " << msg << '\n';
             } else {
@@ -621,13 +613,12 @@ Results faceoff(const EngineSpec& engine1,
                 break;
 
             // Game 2: engine2 as White, engine1 as Black.
-            const MatchResult r2 = play_one_match(
-                engine2, engine1, options.time_limit_s, positions[i], options.full_debug,
-                &proc2, &proc1);
+            const MatchResult r2 = play_one_match(engine2, engine1, options.time_limit_s,
+                                                  positions[i], options.full_debug, &proc2, &proc1);
             if (!r2.ok) {
                 ++results.errors;
-                const std::string msg = "Position " + std::to_string(pos_idx) +
-                                        ", Game 2 (Engine2 White): " + r2.error;
+                const std::string msg =
+                    "Position " + std::to_string(pos_idx) + ", Game 2 (Engine2 White): " + r2.error;
                 errors_log.push_back(msg);
                 std::cerr << "Warning: " << msg << '\n';
             } else {
@@ -647,12 +638,13 @@ Results faceoff(const EngineSpec& engine1,
             break;
 
         if (pos_idx > 5 && pos_idx % 10 == 0)
-            std::cout << format_results_block(
-                results, positions_played, engine1.name, engine2.name, errors_log);
+            std::cout << format_results_block(results, positions_played, total_games, total_positions,
+                                              engine1.name, engine2.name, errors_log);
     }
 
-    const std::string block = format_results_block(
-        results, positions_played, engine1.name, engine2.name, errors_log);
+    const std::string block = format_results_block(results, positions_played, total_games,
+                                                   total_positions, engine1.name, engine2.name,
+                                                   errors_log);
     std::cout << block;
 
     if (!options.results_path.empty()) {
@@ -689,15 +681,12 @@ void run_arena(const ArenaOptions& options) {
 
     // Relative engine entries resolve against the engines file's directory,
     // which is "engines" for the default engines file.
-    std::string engines_dir =
-        std::filesystem::path(options.engines_file).parent_path().string();
+    std::string engines_dir = std::filesystem::path(options.engines_file).parent_path().string();
     if (engines_dir.empty())
         engines_dir = "engines";
 
-    const std::vector<EngineSpec> intsect_specs =
-        parse_engine_list(intsect_entries, engines_dir);
-    const std::vector<EngineSpec> existing_specs =
-        parse_engine_list(existing_entries, engines_dir);
+    const std::vector<EngineSpec> intsect_specs = parse_engine_list(intsect_entries, engines_dir);
+    const std::vector<EngineSpec> existing_specs = parse_engine_list(existing_entries, engines_dir);
 
     if (intsect_specs.empty()) {
         std::cout << "No valid intsect engines found; making external entries fight.\n";

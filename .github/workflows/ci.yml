@@ -10,8 +10,6 @@ name: CI
 # is recorded absolutely at configure time).
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch: {}
