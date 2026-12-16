@@ -275,7 +275,7 @@ std::vector<std::string> read_positions(const std::string& filepath) {
 }
 
 std::string format_results_block(const Results& results,
-                                 size_t position_count,
+                                 size_t positions_played,
                                  const std::string& engine1_name,
                                  const std::string& engine2_name,
                                  const std::vector<std::string>& errors_log) {
@@ -285,7 +285,7 @@ std::string format_results_block(const Results& results,
     io << "RESULTS " << engine1_name << " vs " << engine2_name << "\n";
     io << bar << "\n";
     io << "Total games played: " << results.total_games << "\n";
-    io << "Total positions: " << position_count << "\n";
+    io << "Total positions: " << positions_played << "\n";
     io << "Errors encountered: " << results.errors << "\n";
     io << "\n";
     if (results.total_games > 0) {
@@ -584,8 +584,16 @@ Results faceoff(const EngineSpec& engine1,
     std::vector<std::string> errors_log;
 
     const size_t n = std::min(static_cast<size_t>(options.max_positions), positions.size());
+    // Games attempted so far (successful + errored); the --max-games cap applies to these.
+    auto games_attempted = [&results]() { return results.total_games + results.errors; };
+    auto cap_reached = [options, &games_attempted]() {
+        return options.max_games > 0 && games_attempted() >= options.max_games;
+    };
+
+    size_t positions_played = 0;
     for (size_t i = 0; i < n; ++i) {
         const size_t pos_idx = i + 1;
+        positions_played = pos_idx;
         std::cout << "Position " << pos_idx << '\n';
         for (int rep = 0; rep < options.reps; ++rep) {
             std::cout << "Starting from " << positions[i] << '\n';
@@ -609,6 +617,8 @@ Results faceoff(const EngineSpec& engine1,
                     ++results.draws;
                 ++results.total_games;
             }
+            if (cap_reached())
+                break;
 
             // Game 2: engine2 as White, engine1 as Black.
             const MatchResult r2 = play_one_match(
@@ -629,15 +639,20 @@ Results faceoff(const EngineSpec& engine1,
                     ++results.draws;
                 ++results.total_games;
             }
+            if (cap_reached())
+                break;
         }
+
+        if (cap_reached())
+            break;
 
         if (pos_idx > 5 && pos_idx % 10 == 0)
             std::cout << format_results_block(
-                results, positions.size(), engine1.name, engine2.name, errors_log);
+                results, positions_played, engine1.name, engine2.name, errors_log);
     }
 
-    const std::string block =
-        format_results_block(results, positions.size(), engine1.name, engine2.name, errors_log);
+    const std::string block = format_results_block(
+        results, positions_played, engine1.name, engine2.name, errors_log);
     std::cout << block;
 
     if (!options.results_path.empty()) {

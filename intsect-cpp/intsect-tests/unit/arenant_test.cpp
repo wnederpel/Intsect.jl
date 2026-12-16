@@ -117,14 +117,14 @@ TEST_CASE("format_results_block matches the Julia output format") {
     r.total_games = 94;
     r.errors = 1;
     const std::string block = format_results_block(
-        r, 1000, "intsect-cli", "intsect-cli-1.1", {"Position 32, Game 1: boom"});
+        r, 100, "intsect-cli", "intsect-cli-1.1", {"Position 32, Game 1: boom"});
     const std::string expected =
         "\n"
         "======================================================================\n"
         "RESULTS intsect-cli vs intsect-cli-1.1\n"
         "======================================================================\n"
         "Total games played: 94\n"
-        "Total positions: 1000\n"
+        "Total positions: 100\n"
         "Errors encountered: 1\n"
         "\n"
         "intsect-cli:\n"

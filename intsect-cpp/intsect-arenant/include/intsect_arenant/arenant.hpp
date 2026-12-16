@@ -55,6 +55,7 @@ struct ArenaOptions {
     std::string results_path; // empty: do not write a results file
     int max_positions = 300; // Julia: positions[begin:300]
     int reps = 2;              // Julia: 1:2 games per color assignment
+    int max_games = 0;         // 0 = no cap; otherwise stop after this many games
 };
 
 // ---- Pure helpers (unit-testable, no processes) ----
@@ -82,9 +83,11 @@ std::vector<EngineSpec> parse_engine_list(const std::vector<std::string>& entrie
 // Reads starting positions (one semicolon-separated move list per line).
 std::vector<std::string> read_positions(const std::string& filepath);
 
-// Formats the RESULTS block exactly like the Julia format_results_block.
+// Formats the RESULTS block like the Julia format_results_block.
+// positions_played is the number of starting positions actually used (the Julia
+// original printed the whole file's line count here, which was misleading).
 std::string format_results_block(const Results& results,
-                                 size_t position_count,
+                                 size_t positions_played,
                                  const std::string& engine1_name,
                                  const std::string& engine2_name,
                                  const std::vector<std::string>& errors_log);
