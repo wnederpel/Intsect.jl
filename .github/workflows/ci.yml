@@ -123,7 +123,8 @@ jobs:
             --engines-file engines/ci-engines.yaml `
             --positions-file starting_positions.txt `
             --results-path arenant_results.txt `
-            --time-limit 0.05
+            --time-limit 0.05 `
+            --max-games 400
 
       - name: Print arenant results
         shell: pwsh

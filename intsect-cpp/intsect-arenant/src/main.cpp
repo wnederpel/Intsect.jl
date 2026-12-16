@@ -22,6 +22,7 @@ void print_usage() {
               << "  --time-limit SECONDS   Thinking time per move (default: 0.05)\n"
               << "  --max-positions N      Play at most N positions (default: 300)\n"
               << "  --reps N               Games per color assignment per position (default: 2)\n"
+              << "  --max-games N          Stop after N games attempted (default: 0 = no cap)\n"
               << "  --debug                Print warnings for failed games\n"
               << "  --full-debug           Print all engine I/O\n"
               << "  -h, --help             Show this help\n"
@@ -57,6 +58,8 @@ int main(int argc, char** argv) {
             options.max_positions = std::stoi(next());
         else if (arg == "--reps")
             options.reps = std::stoi(next());
+        else if (arg == "--max-games")
+            options.max_games = std::stoi(next());
         else if (arg == "--debug")
             options.debug = true;
         else if (arg == "--full-debug")
