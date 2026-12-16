@@ -84,10 +84,13 @@ std::vector<EngineSpec> parse_engine_list(const std::vector<std::string>& entrie
 std::vector<std::string> read_positions(const std::string& filepath);
 
 // Formats the RESULTS block like the Julia format_results_block.
-// positions_played is the number of starting positions actually used (the Julia
-// original printed the whole file's line count here, which was misleading).
+// Games and positions are shown as played/total. positions_played is the number
+// of starting positions actually used (the Julia original printed the whole
+// file's line count here, which was misleading).
 std::string format_results_block(const Results& results,
                                  size_t positions_played,
+                                 size_t total_games,
+                                 size_t total_positions,
                                  const std::string& engine1_name,
                                  const std::string& engine2_name,
                                  const std::vector<std::string>& errors_log);
