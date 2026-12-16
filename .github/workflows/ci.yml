@@ -50,9 +50,10 @@ jobs:
       - name: Configure (Windows)
         if: runner.os == 'Windows'
         working-directory: intsect-cpp
-        env:
-          PATH: C:\llvm22\bin;${{ env.PATH }}
-        run: cmake --preset release
+        shell: pwsh
+        run: |
+          $env:Path = "C:\llvm22\bin;" + $env:Path
+          cmake --preset release
 
       - name: Configure (Linux)
         if: runner.os == 'Linux'
@@ -97,9 +98,10 @@ jobs:
 
       - name: Configure engine + arenant (fast, no tests)
         working-directory: intsect-cpp
-        env:
-          PATH: C:\llvm22\bin;${{ env.PATH }}
-        run: cmake --preset fast
+        shell: pwsh
+        run: |
+          $env:Path = "C:\llvm22\bin;" + $env:Path
+          cmake --preset fast
 
       - name: Build engine + arenant
         working-directory: intsect-cpp
