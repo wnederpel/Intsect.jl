@@ -78,6 +78,7 @@ endif()
 
 add_subdirectory(intsect-engine)
 add_subdirectory(intsect-cli)
+add_subdirectory(intsect-arenant)
 
 if(INTSECT_BUILD_TOOLS)
   add_subdirectory(intsect-tools)
