@@ -211,8 +211,7 @@ struct TranspositionTable {
         if (capacity == 0) {
             return 0.0;
         }
-        return static_cast<double>(occupied_entry_count()) * 1000.0 /
-               static_cast<double>(capacity);
+        return static_cast<double>(occupied_entry_count()) * 1000.0 / static_cast<double>(capacity);
     }
 };
 

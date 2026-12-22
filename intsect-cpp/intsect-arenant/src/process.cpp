@@ -115,8 +115,8 @@ bool Process::spawn(const std::vector<std::string>& args) {
 
     PROCESS_INFORMATION pi{};
     std::wstring cmd = build_command_line(args);
-    const BOOL ok = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, 0, nullptr,
-                                   nullptr, &si, &pi);
+    const BOOL ok =
+        CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi);
     CloseHandle(stdin_read);
     CloseHandle(stdout_write);
     if (!ok) {
@@ -141,7 +141,7 @@ bool Process::write_line(std::string_view line) {
     buf += '\n';
     DWORD written = 0;
     const BOOL ok = WriteFile(static_cast<HANDLE>(stdin_write_), buf.data(),
-                               static_cast<DWORD>(buf.size()), &written, nullptr);
+                              static_cast<DWORD>(buf.size()), &written, nullptr);
     return ok && written == buf.size();
 }
 
@@ -149,8 +149,8 @@ void Process::reader_loop() {
     char buf[4096];
     for (;;) {
         DWORD got = 0;
-        const BOOL ok = ReadFile(static_cast<HANDLE>(stdout_read_), buf, sizeof(buf), &got,
-                                 nullptr);
+        const BOOL ok =
+            ReadFile(static_cast<HANDLE>(stdout_read_), buf, sizeof(buf), &got, nullptr);
         if (!ok || got == 0)
             break;
         std::lock_guard<std::mutex> lock(mutex_);

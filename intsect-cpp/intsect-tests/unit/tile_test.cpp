@@ -102,7 +102,7 @@ TEST_CASE("get_tile_unplaced") {
 }
 
 TEST_CASE("get_tile_unplaced is inverse of tile_from_info_as_index (via semi_tile)") {
-    const uint8_t idx       = tile_from_info_as_index(Color::White, Bug::QUEEN, 0); // 8
-    const uint8_t semi_tile = static_cast<uint8_t>(idx + 1u);                       // 9
+    const uint8_t idx = tile_from_info_as_index(Color::White, Bug::QUEEN, 0); // 8
+    const uint8_t semi_tile = static_cast<uint8_t>(idx + 1u);                 // 9
     CHECK(get_tile_unplaced(semi_tile) == tile_from_info(Color::White, Bug::QUEEN, 0, 0));
 }

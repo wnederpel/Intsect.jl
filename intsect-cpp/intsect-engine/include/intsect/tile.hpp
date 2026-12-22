@@ -40,12 +40,11 @@ inline constexpr std::array<u8, 8> MAX_BUG_NUMS = {2, 2, 1, 1, 0, 0, 0, 0};
 
 // Encoding.
 
-inline constexpr u8 tile_from_info(Color color, Bug bug, u8 bug_num,
-                                        u8 height = 0) noexcept {
+inline constexpr u8 tile_from_info(Color color, Bug bug, u8 bug_num, u8 height = 0) noexcept {
     return static_cast<u8>(((static_cast<int>(color) - 1) << COLOR_SHIFT) |
-                                ((static_cast<int>(bug) - 1) << BUG_SHIFT) |
-                                (static_cast<int>(bug_num) << BUG_NUM_SHIFT) |
-                                (static_cast<int>(height) << HEIGHT_SHIFT));
+                           ((static_cast<int>(bug) - 1) << BUG_SHIFT) |
+                           (static_cast<int>(bug_num) << BUG_NUM_SHIFT) |
+                           (static_cast<int>(height) << HEIGHT_SHIFT));
 }
 
 // Decoding.
@@ -75,8 +74,8 @@ inline constexpr u8 get_tile_height(u8 tile) noexcept {
 
 inline constexpr u8 tile_from_info_as_index(Color color, Bug bug, u8 bug_num) noexcept {
     return static_cast<u8>(((static_cast<int>(color) - 1) << (COLOR_SHIFT - INDEX_SHIFT)) |
-                                ((static_cast<int>(bug) - 1) << (BUG_SHIFT - INDEX_SHIFT)) |
-                                (static_cast<int>(bug_num) << (BUG_NUM_SHIFT - INDEX_SHIFT)));
+                           ((static_cast<int>(bug) - 1) << (BUG_SHIFT - INDEX_SHIFT)) |
+                           (static_cast<int>(bug_num) << (BUG_NUM_SHIFT - INDEX_SHIFT)));
 }
 
 // Inverse of tile_from_info_as_index.
@@ -96,8 +95,7 @@ inline constexpr u8 next_bug_num(u8 tile) noexcept {
         return EMPTY_TILE;
 
     const u8 raw_height = static_cast<u8>(tile & HEIGHT_MASK);
-    return tile_from_info(get_tile_color(tile), bug, static_cast<u8>(bug_num + 1u),
-                          raw_height);
+    return tile_from_info(get_tile_color(tile), bug, static_cast<u8>(bug_num + 1u), raw_height);
 }
 
 } // namespace intsect

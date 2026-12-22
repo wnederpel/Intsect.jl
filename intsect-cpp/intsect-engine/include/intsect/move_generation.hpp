@@ -660,7 +660,8 @@ inline void bugmoves(Board& board, int loc, int bug, u8 height, const HexSet& is
             const u8 nt = board.get_tile_on_board(the_neigh);
             if (get_tile_color(nt) == enemy) {
                 const Bug nb = get_tile_bug(nt);
-                if (nb == Bug::ANT || nb == Bug::QUEEN || nb == Bug::MOSQUITO || nb == Bug::BEETLE) {
+                if (nb == Bug::ANT || nb == Bug::QUEEN || nb == Bug::MOSQUITO ||
+                    nb == Bug::BEETLE) {
                     // Newly created pin only: at height 1 the origin may already hold
                     // the same single-enemy-AQMB configuration, in which case the move
                     // just relocates an existing pin. At height >= 2 the mover sat on

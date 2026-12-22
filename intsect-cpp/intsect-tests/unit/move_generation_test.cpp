@@ -993,7 +993,8 @@ TEST_CASE("is_noisy_move: noisy rules mirror for black to move against a covered
     CHECK(is_noisy_move(board, bB_loc, wQ_loc, Color::Black));
 }
 
-TEST_CASE("is_noisy_move: ground shuffle around the enemy queen is not noisy, joining from outside is") {
+TEST_CASE(
+    "is_noisy_move: ground shuffle around the enemy queen is not noisy, joining from outside is") {
     Board board{Variant::MLP};
     const int bQ_loc = MID;
     const std::array<int, 6> ring = all_neighs(bQ_loc);
@@ -1028,7 +1029,8 @@ TEST_CASE("is_noisy_move: ground shuffle around the enemy queen is not noisy, jo
     CHECK(is_noisy_move(board, outside, goal, Color::White));
 }
 
-TEST_CASE("is_noisy_move: descending off a stack next to the enemy queen still adds a surround tile") {
+TEST_CASE(
+    "is_noisy_move: descending off a stack next to the enemy queen still adds a surround tile") {
     const int bQ_loc = MID;
     const std::array<int, 6> ring = all_neighs(bQ_loc);
     const int goal = ring[4];
@@ -1058,10 +1060,10 @@ TEST_CASE("is_noisy_move: descending off a stack next to the enemy queen still a
 }
 
 TEST_CASE("is_noisy_move: pin proxy ignores relocated pins at ground level") {
-    const int P1 = MID;                             // enemy ant, the mover's only neighbor
+    const int P1 = MID;                               // enemy ant, the mover's only neighbor
     const int X = apply_direction(MID, Direction::E); // origin
-    const int P2 = 40;                              // second enemy ant
-    const int Y = apply_direction(40, Direction::E); // goal, next to P2 only
+    const int P2 = 40;                                // second enemy ant
+    const int Y = apply_direction(40, Direction::E);  // goal, next to P2 only
 
     // The origin already has exactly one occupied neighbor, an enemy ant, so moving
     // to the same configuration around another enemy ant just relocates the pin.

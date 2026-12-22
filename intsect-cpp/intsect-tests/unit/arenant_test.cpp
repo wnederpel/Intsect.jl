@@ -4,13 +4,13 @@
 
 #include "intsect_arenant/arenant.hpp"
 
-#include <doctest/doctest.h>
-
 #include <atomic>
+#include <doctest/doctest.h>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
 #include <set>
+
 
 namespace fs = std::filesystem;
 
@@ -20,15 +20,14 @@ using intsect::arenant::Results;
 using namespace intsect::arenant;
 
 TEST_CASE("parse_engines_yaml handles comments, empty lists, and items") {
-    const std::string text =
-        "intsect:\n"
-        "  # - intsect 2026-03-06_1_negamax\n"
-        "  # - source\n"
-        "  []\n"
-        "existing_engines:\n"
-        "  - intsect-cli-1.0\n"
-        "  - intsect-cli-1.1\n"
-        "  # - intsect-cli-1.1-checkmate-fix\n";
+    const std::string text = "intsect:\n"
+                             "  # - intsect 2026-03-06_1_negamax\n"
+                             "  # - source\n"
+                             "  []\n"
+                             "existing_engines:\n"
+                             "  - intsect-cli-1.0\n"
+                             "  - intsect-cli-1.1\n"
+                             "  # - intsect-cli-1.1-checkmate-fix\n";
     const auto m = parse_engines_yaml(text);
     REQUIRE(m.count("intsect") == 1);
     CHECK(m.at("intsect").empty());
@@ -60,9 +59,8 @@ TEST_CASE("find_latest_engine picks the highest intsect-cli version") {
     const fs::path dir = fs::temp_directory_path() / "intsect-arenant-test-engines";
     fs::remove_all(dir);
     fs::create_directories(dir);
-    for (const char* name :
-         {"intsect-cli-1.0.exe", "intsect-cli-1.1.exe", "intsect-cli-1.10.exe",
-          "intsect-cli-baseline.exe", "MzingaEngine.exe", "nokamute.exe"}) {
+    for (const char* name : {"intsect-cli-1.0.exe", "intsect-cli-1.1.exe", "intsect-cli-1.10.exe",
+                             "intsect-cli-baseline.exe", "MzingaEngine.exe", "nokamute.exe"}) {
         std::ofstream(dir / name) << "x";
     }
     fs::create_directories(dir / "intsect-cli-9.9.exe"); // directories are not engines

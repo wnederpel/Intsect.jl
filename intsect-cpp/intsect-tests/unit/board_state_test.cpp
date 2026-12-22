@@ -84,10 +84,10 @@ TEST_CASE("Hash and location hash are stable under apply-undo cycles") {
     CHECK(board.do_action(Action::make_placement(MID, wa1)));
     CHECK(board.do_action(Action::make_placement(MID + 1, ba1)));
 
-    const uint64_t expected_hash      = board.hash;
-    const uint64_t expected_loc_hash  = board.location_hash;
+    const uint64_t expected_hash = board.hash;
+    const uint64_t expected_loc_hash = board.location_hash;
     const uint64_t expected_full_hash = board.full_hash();
-    const Board expected_state        = board;
+    const Board expected_state = board;
 
     for (int i = 0; i < 50; ++i) {
         CHECK(board.do_action(Action::make_move(MID, MID + 2)));
@@ -105,15 +105,15 @@ TEST_CASE("State progression mirrors Julia board-state expectations") {
 
     const int wS1_loc = MID;
     const int bS1_loc = apply_direction(wS1_loc, Direction::E);
-    const int wQ_loc  = apply_direction(wS1_loc, Direction::W);
-    const int bQ_loc  = apply_direction(bS1_loc, Direction::E);
+    const int wQ_loc = apply_direction(wS1_loc, Direction::W);
+    const int bQ_loc = apply_direction(bS1_loc, Direction::E);
     const int wA1_loc = apply_direction(wQ_loc, Direction::W);
     const int bA1_loc = apply_direction(bQ_loc, Direction::E);
 
     const uint8_t wS1 = tile_from_info(Color::White, Bug::SPIDER, 0);
     const uint8_t bS1 = tile_from_info(Color::Black, Bug::SPIDER, 0);
-    const uint8_t wQ  = tile_from_info(Color::White, Bug::QUEEN, 0);
-    const uint8_t bQ  = tile_from_info(Color::Black, Bug::QUEEN, 0);
+    const uint8_t wQ = tile_from_info(Color::White, Bug::QUEEN, 0);
+    const uint8_t bQ = tile_from_info(Color::Black, Bug::QUEEN, 0);
     const uint8_t wA1 = tile_from_info(Color::White, Bug::ANT, 0);
     const uint8_t bA1 = tile_from_info(Color::Black, Bug::ANT, 0);
 
@@ -145,13 +145,13 @@ TEST_CASE("Undo restores prior hash and state checkpoints") {
 
     const int wS1_loc = MID;
     const int bS1_loc = apply_direction(wS1_loc, Direction::E);
-    const int wQ_loc  = apply_direction(wS1_loc, Direction::W);
-    const int bQ_loc  = apply_direction(bS1_loc, Direction::E);
+    const int wQ_loc = apply_direction(wS1_loc, Direction::W);
+    const int bQ_loc = apply_direction(bS1_loc, Direction::E);
 
     const uint8_t wS1 = tile_from_info(Color::White, Bug::SPIDER, 0);
     const uint8_t bS1 = tile_from_info(Color::Black, Bug::SPIDER, 0);
-    const uint8_t wQ  = tile_from_info(Color::White, Bug::QUEEN, 0);
-    const uint8_t bQ  = tile_from_info(Color::Black, Bug::QUEEN, 0);
+    const uint8_t wQ = tile_from_info(Color::White, Bug::QUEEN, 0);
+    const uint8_t bQ = tile_from_info(Color::Black, Bug::QUEEN, 0);
 
     CHECK(board.do_action(Action::make_placement(wS1_loc, wS1)));
     const uint64_t hash_after_1 = board.hash;
@@ -182,8 +182,8 @@ TEST_CASE("Climb transitions keep piece counts consistent like Julia bitboard te
 
     const uint8_t wB1 = tile_from_info(Color::White, Bug::BEETLE, 0);
     const uint8_t bB1 = tile_from_info(Color::Black, Bug::BEETLE, 0);
-    const uint8_t wQ  = tile_from_info(Color::White, Bug::QUEEN, 0);
-    const uint8_t bQ  = tile_from_info(Color::Black, Bug::QUEEN, 0);
+    const uint8_t wQ = tile_from_info(Color::White, Bug::QUEEN, 0);
+    const uint8_t bQ = tile_from_info(Color::Black, Bug::QUEEN, 0);
 
     CHECK(board.do_action(Action::make_placement(136, wB1)));
     CHECK(board.do_action(Action::make_placement(120, bB1)));
@@ -216,8 +216,8 @@ TEST_CASE("Undo climb sequence restores piece sets at every prior checkpoint") {
 
     const uint8_t wB1 = tile_from_info(Color::White, Bug::BEETLE, 0);
     const uint8_t bB1 = tile_from_info(Color::Black, Bug::BEETLE, 0);
-    const uint8_t wQ  = tile_from_info(Color::White, Bug::QUEEN, 0);
-    const uint8_t bQ  = tile_from_info(Color::Black, Bug::QUEEN, 0);
+    const uint8_t wQ = tile_from_info(Color::White, Bug::QUEEN, 0);
+    const uint8_t bQ = tile_from_info(Color::Black, Bug::QUEEN, 0);
 
     const std::array<Action, 8> actions = {
         Action::make_placement(136, wB1), Action::make_placement(120, bB1),
@@ -244,9 +244,9 @@ TEST_CASE("Undo move sequence restores piece sets at every prior checkpoint") {
     Board board{};
 
     const uint8_t wA1 = tile_from_info(Color::White, Bug::ANT, 0);
-    const uint8_t bM  = tile_from_info(Color::Black, Bug::MOSQUITO, 0);
-    const uint8_t wQ  = tile_from_info(Color::White, Bug::QUEEN, 0);
-    const uint8_t bQ  = tile_from_info(Color::Black, Bug::QUEEN, 0);
+    const uint8_t bM = tile_from_info(Color::Black, Bug::MOSQUITO, 0);
+    const uint8_t wQ = tile_from_info(Color::White, Bug::QUEEN, 0);
+    const uint8_t bQ = tile_from_info(Color::Black, Bug::QUEEN, 0);
 
     // Mirrors Julia bb_tests move-only undo checkpoint pattern.
     const std::array<Action, 6> actions = {
@@ -274,16 +274,16 @@ TEST_CASE("Stepwise undo and redo checkpoints mirror Julia undo-action test") {
 
     const uint8_t wS1 = tile_from_info(Color::White, Bug::SPIDER, 0);
     const uint8_t bS1 = tile_from_info(Color::Black, Bug::SPIDER, 0);
-    const uint8_t wQ  = tile_from_info(Color::White, Bug::QUEEN, 0);
-    const uint8_t bQ  = tile_from_info(Color::Black, Bug::QUEEN, 0);
+    const uint8_t wQ = tile_from_info(Color::White, Bug::QUEEN, 0);
+    const uint8_t bQ = tile_from_info(Color::Black, Bug::QUEEN, 0);
     const uint8_t wA1 = tile_from_info(Color::White, Bug::ANT, 0);
     const uint8_t bA1 = tile_from_info(Color::Black, Bug::ANT, 0);
     const uint8_t wS2 = tile_from_info(Color::White, Bug::SPIDER, 1);
 
     const int wS1_loc = MID;
     const int bS1_loc = apply_direction(wS1_loc, Direction::E);
-    const int wQ_loc  = apply_direction(wS1_loc, Direction::W);
-    const int bQ_loc  = apply_direction(bS1_loc, Direction::E);
+    const int wQ_loc = apply_direction(wS1_loc, Direction::W);
+    const int bQ_loc = apply_direction(bS1_loc, Direction::E);
     const int wA1_loc = apply_direction(wQ_loc, Direction::W);
     const int bA1_loc = apply_direction(bQ_loc, Direction::E);
     const int wS2_loc = apply_direction(wQ_loc, Direction::W);
@@ -371,7 +371,7 @@ TEST_CASE("Stepwise undo and redo checkpoints mirror Julia undo-action test") {
 TEST_CASE("Gameover is detected when white queen is fully surrounded") {
     Board board{};
 
-    const int q  = MID;
+    const int q = MID;
     const int n1 = apply_direction(q, Direction::E);
     const int n2 = apply_direction(q, Direction::SE);
     const int n3 = apply_direction(q, Direction::SW);
