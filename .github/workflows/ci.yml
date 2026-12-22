@@ -62,6 +62,10 @@ jobs:
         working-directory: intsect-cpp
         run: cmake --build --preset release
 
+      - name: Format
+        working-directory: intsect-cpp
+        run: find . -iname '*.hpp' -o -iname '*.cpp' | xargs clang-format -n -Werror
+
       - name: Run tests
         working-directory: intsect-cpp
         run: ctest --test-dir build/release --output-on-failure

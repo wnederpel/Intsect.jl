@@ -102,7 +102,7 @@ namespace intsect {
     }
 
     if (get_tile_bug(queen_tile) != Bug::QUEEN) {
-        // Queen is covered and cannot use her free neighbours to escape: every free
+        // Queen is covered and cannot use her free neighbors to escape: every free
         // neighbour is a hole the attacker can fill next. Saturate the penalty so a
         // single cover/uncover move cannot swing the eval by up to 5*6*queen_safety_factor.
         score -= 5.0F * static_cast<float>(std::min(free_spots, 3));
@@ -134,7 +134,7 @@ namespace intsect {
             added += 8.0F;
         }
         if (own_queen_loc >= 0 && is_neighbor(loc, own_queen_loc)) {
-            added += 2.0F;
+            added += 1.0F;
         }
 
         if (top_color == Color::White) {
