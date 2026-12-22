@@ -178,7 +178,12 @@ For every change: baseline → change → ctest → perft → bench (NPS + TTD) 
 5. Match: arenant (parallel if available), SPRT or LOS with enough games; both colors; record
    the results block.
 6. Decide accept/reject against the pre-registered threshold. If rejected, revert — do not
-   accumulate speculative changes.
+   accumulate speculative changes. **Close-call rule (owner's policy):** if the change can be
+   *reasoned* to be better (a clear argument why it should play stronger, not just hope) and the
+   arenant results are very close / inconclusive, it is fine to accept it — but such a change
+   must not make the algorithm more convoluted. Simplicity is a real cost: prefer the simpler
+   implementation when two options are otherwise equivalent, and reject changes that add
+   complexity without a matching measured or reasoned gain.
 7. If accepted: write a short phase summary in `intsect-cpp/intsect-docs/` (like the existing
    `PHASE_*_SUMMARY.md`) with the numbers and the decision. Update README if CLI/options changed.
 8. Report back to the caller with: what changed, the metrics table (baseline vs candidate),
