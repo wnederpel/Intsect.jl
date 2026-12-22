@@ -10,6 +10,10 @@ namespace intsect {
 inline constexpr std::size_t KILLERS_PER_PLY = 4;
 static_assert(KILLERS_PER_PLY > 0);
 
+// Qsearch depth cap (flat). At typical time limits the main search reaches depth 3-5,
+// so a flat cap of 1 catches immediate tactics without a node explosion.
+inline constexpr std::size_t MAX_Q_SEARCH_DEPTH = 1;
+
 struct SearchConstants {
     // Constants that are relevant to the search but are static during the search
 };

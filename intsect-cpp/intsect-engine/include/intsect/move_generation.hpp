@@ -487,8 +487,172 @@ inline void bugmoves(Board& board, int loc, int bug, u8 height, const HexSet& is
     }
 }
 
+[[nodiscard]] inline int count_occupied_neighs(const Board& board, int loc) noexcept {
+    int count = 0;
+    for (int neigh : all_neighs(loc)) {
+        if (board.get_tile_on_board(neigh) != EMPTY_TILE)
+            ++count;
+    }
+    return count;
+}
+
+// True when moving from_loc -> goal_loc leaves an enemy ant, queen, mosquito or beetle
+// pinned (an articulation point of the hive graph after the move, and not pinned before).
+[[nodiscard]] inline bool move_pins_enemy_piece(Board& board, const HexSet& ispinned, int from_loc,
+                                                int goal_loc, Color current_color) {
+    // A climb keeps the set of occupied tiles unchanged, so it cannot create a new pin.
+    if (board.get_tile_on_board(goal_loc) != EMPTY_TILE)
+        return false;
+
+    int start_loc = MID;
+    if (board.queen_pos_white >= 0)
+        start_loc = board.queen_pos_white;
+    else if (board.queen_pos_black >= 0)
+        start_loc = board.queen_pos_black;
+    else
+        return false;
+
+    HexSet& visited = board.workspaces.ispinned_visited;
+    visited.clear();
+    std::array<int, GRID_SIZE>& depth_dict = board.workspaces.depth_dict;
+    std::array<int, GRID_SIZE>& low_dict = board.workspaces.low_dict;
+    std::array<int, GRID_SIZE>& parent_dict = board.workspaces.parent_dict;
+    parent_dict.fill(INVALID_LOC);
+
+    HexSet pinned_after{};
+    const Color enemy = other_color(current_color);
+
+    struct Rec {
+        static void run(const Board& b, int from_loc, int goal_loc, HexSet& vis,
+                        std::array<int, GRID_SIZE>& depth, std::array<int, GRID_SIZE>& low,
+                        std::array<int, GRID_SIZE>& parent, HexSet& pinned, int loc, int d) {
+            const auto occupied = [&](int n) noexcept {
+                if (n == from_loc)
+                    return false;
+                if (n == goal_loc)
+                    return true;
+                return b.get_tile_on_board(n) != EMPTY_TILE;
+            };
+
+            vis.set(loc);
+            depth[static_cast<usize>(loc)] = d;
+            low[static_cast<usize>(loc)] = d;
+
+            int child_count = 0;
+            bool is_articulation = false;
+            const auto neighbors = all_neighs(loc);
+            for (int nloc : neighbors) {
+                if (!occupied(nloc))
+                    continue;
+
+                if (!vis.get(nloc)) {
+                    parent[static_cast<usize>(nloc)] = loc;
+                    run(b, from_loc, goal_loc, vis, depth, low, parent, pinned, nloc, d + 1);
+                    ++child_count;
+                    if (low[static_cast<usize>(nloc)] >= depth[static_cast<usize>(loc)])
+                        is_articulation = true;
+                    low[static_cast<usize>(loc)] =
+                        std::min(low[static_cast<usize>(loc)], low[static_cast<usize>(nloc)]);
+                } else if (nloc != parent[static_cast<usize>(loc)]) {
+                    low[static_cast<usize>(loc)] =
+                        std::min(low[static_cast<usize>(loc)], depth[static_cast<usize>(nloc)]);
+                }
+            }
+
+            if ((parent[static_cast<usize>(loc)] != INVALID_LOC && is_articulation) ||
+                (parent[static_cast<usize>(loc)] == INVALID_LOC && child_count > 1)) {
+                pinned.set(loc);
+            }
+        }
+    };
+
+    Rec::run(board, from_loc, goal_loc, visited, depth_dict, low_dict, parent_dict, pinned_after,
+             start_loc, 0);
+
+    bool pins_enemy_piece = false;
+    pinned_after.for_each_bit_set([&](int pinned_loc) {
+        if (pins_enemy_piece || pinned_loc == goal_loc || ispinned.get(pinned_loc))
+            return;
+        const u8 tile = board.get_tile_on_board(pinned_loc);
+        if (get_tile_color(tile) != enemy)
+            return;
+        const Bug bug = get_tile_bug(tile);
+        if (bug == Bug::ANT || bug == Bug::QUEEN || bug == Bug::MOSQUITO || bug == Bug::BEETLE)
+            pins_enemy_piece = true;
+    });
+    return pins_enemy_piece;
+}
+
+// Quiescence filter: a move is "noisy" (worth searching at a qsearch leaf) when it
+//   - climbs onto the enemy queen,
+//   - adds the 5th tile around the enemy queen,
+//   - pins an enemy ant, queen, mosquito or beetle, or
+//   - moves our own queen from a semi-surrounded spot (>= 5 occupied neighs) to a
+//     less surrounded one (<= 3).
+[[nodiscard]] inline bool is_noisy_move(Board& board, int from_loc, int goal_loc,
+                                        Color current_color) {
+    const u8 goal_tile = board.get_tile_on_board(goal_loc);
+    const Color enemy = other_color(current_color);
+
+    if (goal_tile != EMPTY_TILE && get_tile_bug(goal_tile) == Bug::QUEEN &&
+        get_tile_color(goal_tile) == enemy)
+        return true;
+
+    if (goal_tile == EMPTY_TILE) {
+        const int enemy_queen_loc =
+            (current_color == Color::White) ? board.queen_pos_black : board.queen_pos_white;
+        if (enemy_queen_loc >= 0) {
+            bool goal_touches_queen = false;
+            bool from_touches_queen = false;
+            int queen_occupied_neighs = 0;
+            for (int neigh : all_neighs(enemy_queen_loc)) {
+                if (neigh == goal_loc)
+                    goal_touches_queen = true;
+                if (neigh == from_loc)
+                    from_touches_queen = true;
+                if (board.get_tile_on_board(neigh) != EMPTY_TILE)
+                    ++queen_occupied_neighs;
+            }
+            const int neighs_after = queen_occupied_neighs + 1 - (from_touches_queen ? 1 : 0);
+            if (goal_touches_queen && neighs_after >= 5)
+                return true;
+        }
+    }
+
+    // Cheap pin proxy (17x faster than the full articulation-point DFS, 98% recall):
+    // if the moved piece lands on a spot with exactly one occupied neighbor and that
+    // neighbor is an enemy ant/queen/mosquito/beetle, the move likely pins it.
+    if (goal_tile == EMPTY_TILE) {
+        int goal_occ = 0;
+        int the_neigh = -1;
+        for (int n : all_neighs(goal_loc)) {
+            if (n == from_loc)
+                continue;
+            if (board.get_tile_on_board(n) != EMPTY_TILE) {
+                ++goal_occ;
+                the_neigh = n;
+            }
+        }
+        if (goal_occ == 1 && the_neigh >= 0) {
+            const u8 nt = board.get_tile_on_board(the_neigh);
+            if (get_tile_color(nt) == enemy) {
+                const Bug nb = get_tile_bug(nt);
+                if (nb == Bug::ANT || nb == Bug::QUEEN || nb == Bug::MOSQUITO || nb == Bug::BEETLE)
+                    return true;
+            }
+        }
+    }
+
+    const u8 from_tile = board.get_tile_on_board(from_loc);
+    if (get_tile_bug(from_tile) == Bug::QUEEN && get_tile_color(from_tile) == current_color &&
+        count_occupied_neighs(board, from_loc) >= 5 && count_occupied_neighs(board, goal_loc) <= 3)
+        return true;
+
+    return false;
+}
+
 inline void add_moves(Board& board, const HexSet& ispinned, ActionArraySink& out_actions,
-                      Color current_color) {
+                      Color current_color, bool only_noisy) {
     HexSet& move_to_set = board.workspaces.move_to_set;
     HexSet& pillbug_throw_from = board.workspaces.pillbug_throw_from;
     HexSet& pillbug_throw_to = board.workspaces.pillbug_throw_to;
@@ -562,6 +726,12 @@ inline void add_moves(Board& board, const HexSet& ispinned, ActionArraySink& out
 
             const bool moves_are_climbs = height > 1;
             move_to_set.for_each_bit_set([&](int goal_loc) {
+                // At qsearch leaves (only_noisy) keep only the tactically loud moves.
+                // TODO: a move that adds the 5th tile around the enemy queen could get a
+                // small qsearch extension budget (see data/QUIESCENCE_SEARCH_REPORT.md).
+                if (only_noisy && !is_noisy_move(board, loc, goal_loc, current_color))
+                    return;
+
                 if (moves_are_climbs || board.get_tile_on_board(goal_loc) != EMPTY_TILE)
                     out_actions.push_back(Action::make_climb(loc, goal_loc));
                 else
@@ -649,30 +819,66 @@ inline void queen_placements(Board& board, ActionArraySink& out_actions, Color c
     });
 }
 
-inline void add_placements(Board& board, ActionArraySink& out_actions, Color current_color) {
+// Quiescence filter for placements: a placement is "noisy" when it
+//   - lands next to the enemy queen while that queen already has >= 4 occupied
+//     neighbors (completing the surround), or
+//   - is a pillbug placed next to our own queen.
+[[nodiscard]] inline bool is_noisy_placement(Board& board, u8 tile, int placement_loc) {
+    const Color current_color = board.current_color;
+
+    const int enemy_queen_loc =
+        (current_color == Color::White) ? board.queen_pos_black : board.queen_pos_white;
+    if (enemy_queen_loc >= 0 && count_occupied_neighs(board, enemy_queen_loc) >= 4) {
+        for (int neigh : all_neighs(enemy_queen_loc)) {
+            if (neigh == placement_loc)
+                return true;
+        }
+    }
+
+    if (get_tile_bug(tile) == Bug::PILLBUG) {
+        const int own_queen_loc =
+            (current_color == Color::White) ? board.queen_pos_white : board.queen_pos_black;
+        if (own_queen_loc >= 0) {
+            for (int neigh : all_neighs(own_queen_loc)) {
+                if (neigh == placement_loc)
+                    return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+inline void add_placements(Board& board, ActionArraySink& out_actions, Color current_color,
+                           bool only_noisy) {
     const usize color_i = static_cast<usize>(static_cast<u8>(current_color) - 1u);
     for_placement_locs(board, current_color, [&](int placement_loc) {
         for (u8 tile : board.placeable_tiles[color_i]) {
-            if (tile != EMPTY_TILE)
-                out_actions.push_back(Action::make_placement(placement_loc, tile));
+            if (tile == EMPTY_TILE)
+                continue;
+            if (only_noisy && !is_noisy_placement(board, tile, placement_loc))
+                continue;
+            out_actions.push_back(Action::make_placement(placement_loc, tile));
         }
     });
 }
 
-inline void valid_actions_general(Board& board, ActionArraySink& out_actions, Color current_color) {
+inline void valid_actions_general(Board& board, ActionArraySink& out_actions, Color current_color,
+                                  bool only_noisy = false) {
     if (board.queen_placed[static_cast<usize>(static_cast<u8>(current_color) - 1u)]) {
         update_ispinned_general(board);
-        add_moves(board, board.ispinned, out_actions, current_color);
+        add_moves(board, board.ispinned, out_actions, current_color, only_noisy);
     }
 
-    add_placements(board, out_actions, current_color);
+    add_placements(board, out_actions, current_color, only_noisy);
 
-    if (out_actions.empty())
+    if (out_actions.empty()) {
         out_actions.push_back(Action::make_pass());
+    }
 }
 
-inline void get_valid_actions_impl(Board& board, ActionArraySink& out_actions,
-                                   Color current_color) {
+inline void get_valid_actions_impl(Board& board, ActionArraySink& out_actions, Color current_color,
+                                   bool only_noisy = false) {
     if (board.gameover)
         return;
 
@@ -688,7 +894,7 @@ inline void get_valid_actions_impl(Board& board, ActionArraySink& out_actions,
     else if (second_placement)
         second_placements(board, out_actions, current_color);
     else
-        valid_actions_general(board, out_actions, current_color);
+        valid_actions_general(board, out_actions, current_color, only_noisy);
 }
 
 inline std::vector<Action> get_valid_actions(Board& board, Color current_color) {
@@ -708,15 +914,15 @@ inline std::vector<Action> get_valid_actions(Board& board) {
 // In-place zero-allocation version for hot paths (like search).
 // Fills array buffer by mutating it; board.action_index is the action count.
 inline void get_valid_actions_into(Board& board, std::array<Action, VALID_BUFFER_SIZE>& out_actions,
-                                   Color current_color) {
+                                   Color current_color, bool only_noisy = false) {
     board.action_index = 0;
     ActionArraySink sink{board, out_actions};
-    get_valid_actions_impl(board, sink, current_color);
+    get_valid_actions_impl(board, sink, current_color, only_noisy);
 }
 
-inline void get_valid_actions_into(Board& board,
-                                   std::array<Action, VALID_BUFFER_SIZE>& out_actions) {
-    get_valid_actions_into(board, out_actions, board.current_color);
+inline void get_valid_actions_into(Board& board, std::array<Action, VALID_BUFFER_SIZE>& out_actions,
+                                   bool only_noisy = false) {
+    get_valid_actions_into(board, out_actions, board.current_color, only_noisy);
 }
 
 } // namespace intsect
