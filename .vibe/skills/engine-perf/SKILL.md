@@ -115,15 +115,26 @@ For every change: baseline → change → ctest → perft → bench (NPS + TTD) 
 ## 6. Match testing (the ultimate arbiter), in parallel for speed
 
 - Use `intsect-arenant` (see `intsect-cpp/README.md` for the exact invocation):
-  `./build/fast/intsect-arenant/intsect-arenant.exe --engines-file ../engines/engines.yaml
+  `./build/release/intsect-arenant/intsect-arenant.exe --engines-file ../engines/engines.yaml
   --positions-file ../starting_positions.txt --results-path ../arenant_results.txt
-  --time-limit TL [--max-positions N] [--reps 2] [--max-games M]`.
+  --time-limit TL [--max-positions N] [--reps 2] [--max-games M] [--jobs N]`.
+- **Always run the arenant with RELEASE-built engines** (`cmake --preset release`, engines from
+  `build/release/intsect-cli/`). Debug and `fast` (RelWithDebInfo) builds compile in TRACE-level
+  spdlog logging: after every move the engine scans the full 512 MB TT for the "fullness" log
+  line — a constant ~43 ms overshoot per move, measured at every limit from 0.01 s to 0.5 s
+  (at 0.01–0.02 s limits each move really takes 53–62 ms, i.e. 3–5x nominal). Release builds
+  (`SPDLOG_ACTIVE_LEVEL=OFF`) measured exact: 0.000 s overshoot at 0.01/0.02/0.05/0.1/0.5 s
+  limits (2026-12, dev laptop). `newgame` also pays ~37 ms in ALL builds (512 MB TT clear per
+  game). Never trust or compare short-TC match wall times from debug/fast engine builds.
 - **Time-control policy (validated empirically, 2026-12, see repo history / arena logs):**
   use **`--time-limit 0.01` for routine version testing** and **`0.05` only for final
   validation** of a change you intend to keep. 0.02 is an acceptable middle ground (what CI
   uses). Evidence: at 0.01/0.02/0.05 s the arenant produced the same engine ranking
   (1.2 > 1.0 > Mzinga) with similar score magnitudes, while wall time per 96 games was
-  ~63 s / ~96 s / ~238 s — so 0.01 is ~4x cheaper than 0.05. Caveat: at 0.01 some external
+  ~63 s / ~96 s / ~238 s — so 0.01 is ~4x cheaper than 0.05. Caveat: those wall times were
+  measured with `fast`-build engines and include the ~43 ms/move logging overshoot (see the
+  release-build rule above); rankings are unaffected (all engines pay the same overhead), but
+  re-derive wall-time figures with release builds. Caveat: at 0.01 some external
   engines occasionally emit a garbled bestmove line (counted as game errors), and very small
 - **Test-engine naming (always)**: when you build a candidate engine binary and place it in the
   `engines/` folder for an arenant run, always include `test` in the file name, e.g.
@@ -136,9 +147,15 @@ For every change: baseline → change → ctest → perft → bench (NPS + TTD) 
 - Engine selection: `engines/engines.yaml` entries (`intsect-cli-<version>` files in
   `engines/`, `latest`, external binaries like Mzinga/nokamute). CI uses a generated
   `engines/ci-engines.yaml` (fresh build vs `latest`) — report-only, never gate on it.
-- **Parallel matches**: pass `--jobs N` once the arenant parallelization
-  (PARALLEL_ARENANT_PLAN.md) is implemented; until then, run multiple arenant processes over
-  position slices. Keep `jobs × engine_threads ≤ physical cores`.
+- **Parallel matches**: the arenant parallelizes games within a faceoff (`--jobs N`, default 4;
+  `--jobs 1` = the old sequential behavior, bit-for-bit). The two engines within one game take
+  turns, so at most `jobs` engines search concurrently: keep
+  `jobs × engine search threads ≤ physical cores` (dev laptop: 10C/12T; with the future Lazy
+  SMP search at T threads/engine, use `--jobs ≤ cores / T` so the search keeps enough threads).
+  Measured on the dev laptop (release builds, 20 games, 0.02 s/move, mean of 2 runs):
+  jobs 1/2/4/8 → 16.1 / 11.6 / 7.6 / 7.0 s wall — sublinear beyond 4 jobs, and ~0.33 s/game of
+  spawn + TT-clear overhead at 0.02 s/move (~40% of per-game wall), which motivates the planned
+  v2 (persistent per-worker engine pairs, PARALLEL_ARENANT_PLAN.md option B).
 - **Statistics**: don't eyeball win counts. Use an SPRT (sequential probability ratio test) with
   explicit H0/H1 Elo bounds (e.g. H0: elo ≤ 0, H1: elo ≥ 10, α=β=0.05), or at minimum report
   score %, LOS (likelihood of superiority), and draw ratio with the number of games. More games

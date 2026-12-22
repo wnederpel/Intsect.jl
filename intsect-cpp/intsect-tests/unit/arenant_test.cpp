@@ -6,8 +6,11 @@
 
 #include <doctest/doctest.h>
 
+#include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
+#include <set>
 
 namespace fs = std::filesystem;
 
@@ -153,4 +156,120 @@ TEST_CASE("format_seconds prints Float64 like Julia") {
     CHECK(format_seconds(1.0) == "1.0");
     CHECK(format_seconds(0.1) == "0.1");
     CHECK(format_seconds(2.5) == "2.5");
+}
+
+TEST_CASE("build_game_tasks enumerates position x rep x colors in sequential order") {
+    const auto tasks = build_game_tasks(2, 2);
+    REQUIRE(tasks.size() == 8);
+    for (size_t i = 0; i < 2; ++i) {
+        for (int rep = 0; rep < 2; ++rep) {
+            const size_t base = (i * 2 + static_cast<size_t>(rep)) * 2;
+            CHECK(tasks[base].position_index == i);
+            CHECK(tasks[base].rep == rep);
+            CHECK(tasks[base].engine1_is_white);
+            CHECK(tasks[base + 1].position_index == i);
+            CHECK(tasks[base + 1].rep == rep);
+            CHECK(!tasks[base + 1].engine1_is_white);
+        }
+    }
+    CHECK(build_game_tasks(3, 1).size() == 6);
+    CHECK(build_game_tasks(0, 2).empty());
+    CHECK(build_game_tasks(2, 0).empty());
+}
+
+TEST_CASE("run_parallel_tasks caps started games exactly at max_games") {
+    std::atomic<int> calls{0};
+    std::mutex seen_mutex;
+    std::set<size_t> seen;
+    const size_t started = run_parallel_tasks(10, 8, 5, [&](size_t t) {
+        calls.fetch_add(1, std::memory_order_relaxed);
+        std::lock_guard<std::mutex> lock(seen_mutex);
+        seen.insert(t);
+    });
+    CHECK(started == 5);
+    CHECK(calls.load() == 5);
+    CHECK(seen.size() == 5);
+}
+
+TEST_CASE("run_parallel_tasks without a cap starts every task exactly once") {
+    std::atomic<int> calls{0};
+    std::mutex seen_mutex;
+    std::set<size_t> seen;
+    const size_t started = run_parallel_tasks(7, 4, 0, [&](size_t t) {
+        calls.fetch_add(1, std::memory_order_relaxed);
+        std::lock_guard<std::mutex> lock(seen_mutex);
+        seen.insert(t);
+    });
+    CHECK(started == 7);
+    CHECK(calls.load() == 7);
+    CHECK(seen.size() == 7);
+
+    std::atomic<int> single{0};
+    CHECK(run_parallel_tasks(7, 1, 0, [&](size_t) { single.fetch_add(1); }) == 7);
+    CHECK(single.load() == 7);
+
+    // a cap above the task count still starts everything
+    std::atomic<int> capped{0};
+    CHECK(run_parallel_tasks(3, 4, 100, [&](size_t) { capped.fetch_add(1); }) == 3);
+    CHECK(capped.load() == 3);
+}
+
+TEST_CASE("merge_game_slots merges in task order regardless of completion order") {
+    const auto tasks = build_game_tasks(2, 1); // 4 tasks
+    REQUIRE(tasks.size() == 4);
+
+    // task 0: engine1 (White) wins; task 1: error; task 2: draw; task 3: error
+    const MatchResult outcomes[4] = {
+        {true, intsect::Color::White, ""},
+        {false, intsect::Color::None, "bam"},
+        {true, intsect::Color::Draw, ""},
+        {false, intsect::Color::None, "boom"},
+    };
+    auto fill = [&](std::vector<PerGameResult>& slots, bool reverse) {
+        for (size_t k = 0; k < 4; ++k) {
+            const size_t t = reverse ? 3 - k : k;
+            slots[t].result = outcomes[t];
+            slots[t].done = true;
+        }
+    };
+
+    std::vector<PerGameResult> slots_a(tasks.size()), slots_b(tasks.size());
+    fill(slots_a, false);
+    fill(slots_b, true); // same games, completed in reverse order
+
+    Results forward, backward;
+    std::vector<std::string> errors_forward, errors_backward;
+    size_t pos_forward = 0, pos_backward = 0;
+    merge_game_slots(tasks, slots_a, forward, errors_forward, pos_forward);
+    merge_game_slots(tasks, slots_b, backward, errors_backward, pos_backward);
+
+    CHECK(forward.engine1 == 1);
+    CHECK(forward.engine2 == 0);
+    CHECK(forward.draws == 1);
+    CHECK(forward.total_games == 2);
+    CHECK(forward.errors == 2);
+    CHECK(pos_forward == 2);
+    REQUIRE(errors_forward.size() == 2);
+    CHECK(errors_forward[0] == "Position 1, Game 2 (Engine2 White): bam");
+    CHECK(errors_forward[1] == "Position 2, Game 2 (Engine2 White): boom");
+
+    CHECK(backward.engine1 == forward.engine1);
+    CHECK(backward.engine2 == forward.engine2);
+    CHECK(backward.draws == forward.draws);
+    CHECK(backward.total_games == forward.total_games);
+    CHECK(backward.errors == forward.errors);
+    CHECK(pos_backward == pos_forward);
+    CHECK(errors_backward == errors_forward);
+
+    // incomplete slots are skipped; Black winning game 1 is an engine2 win
+    std::vector<PerGameResult> slots_c(tasks.size());
+    slots_c[0].result = MatchResult{true, intsect::Color::Black, ""};
+    slots_c[0].done = true;
+    Results partial;
+    std::vector<std::string> partial_errors;
+    size_t partial_pos = 0;
+    merge_game_slots(tasks, slots_c, partial, partial_errors, partial_pos);
+    CHECK(partial.total_games == 1);
+    CHECK(partial.engine2 == 1);
+    CHECK(partial_pos == 1);
 }

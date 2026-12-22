@@ -8,6 +8,7 @@
 #include "intsect/game_string.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -16,7 +17,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <sstream>
+#include <thread>
 
 namespace intsect::arenant {
 
@@ -80,6 +83,21 @@ std::string normalize_path(const std::string& p) {
 
 double elapsed_since(std::chrono::steady_clock::time_point start) {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
+// Output streams for a game: the per-game sink when set, else the global ones.
+std::ostream& out_stream(const GameOutput* io) {
+    return (io != nullptr && io->out != nullptr) ? *io->out : std::cout;
+}
+
+std::ostream& err_stream(const GameOutput* io) {
+    return (io != nullptr && io->err != nullptr) ? *io->err : std::cerr;
+}
+
+// The errors-log label of a task, matching the sequential faceoff's messages.
+std::string game_label(const GameTask& task) {
+    return "Position " + std::to_string(task.position_index + 1) + ", " +
+           (task.engine1_is_white ? "Game 1 (Engine1 White)" : "Game 2 (Engine2 White)");
 }
 
 // Julia's round(x, digits=1) (half to even) followed by string interpolation.
@@ -328,11 +346,97 @@ std::string format_seconds(double value) {
     return s;
 }
 
+// ---- Parallel game scheduling ----
+
+std::vector<GameTask> build_game_tasks(size_t n_positions, int reps) {
+    std::vector<GameTask> tasks;
+    if (reps <= 0)
+        return tasks;
+    tasks.reserve(n_positions * static_cast<size_t>(reps) * 2);
+    for (size_t i = 0; i < n_positions; ++i) {
+        for (int rep = 0; rep < reps; ++rep) {
+            tasks.push_back(GameTask{i, rep, true});
+            tasks.push_back(GameTask{i, rep, false});
+        }
+    }
+    return tasks;
+}
+
+void merge_game_slots(const std::vector<GameTask>& tasks,
+                      const std::vector<PerGameResult>& slots,
+                      Results& results,
+                      std::vector<std::string>& errors_log,
+                      size_t& positions_played) {
+    const size_t count = std::min(tasks.size(), slots.size());
+    for (size_t t = 0; t < count; ++t) {
+        if (!slots[t].done)
+            continue;
+        const GameTask& task = tasks[t];
+        positions_played = std::max(positions_played, task.position_index + 1);
+        const MatchResult& r = slots[t].result;
+        if (!r.ok) {
+            ++results.errors;
+            errors_log.push_back(game_label(task) + ": " + r.error);
+            continue;
+        }
+        if (r.victor == Color::White || r.victor == Color::Black) {
+            // play_one_match reports the victor from White's perspective; map
+            // it back to engine1/engine2 via the task's color assignment.
+            const bool white_won = r.victor == Color::White;
+            if (white_won == task.engine1_is_white)
+                ++results.engine1;
+            else
+                ++results.engine2;
+        } else {
+            ++results.draws;
+        }
+        ++results.total_games;
+    }
+}
+
+size_t run_parallel_tasks(size_t n_tasks, int jobs, int max_games,
+                          const std::function<void(size_t)>& player) {
+    std::atomic<size_t> next_task{0};
+    std::atomic<size_t> attempted{0};
+    std::atomic<size_t> started{0};
+
+    int workers = std::max(1, jobs);
+    const unsigned hw = std::thread::hardware_concurrency();
+    if (hw > 0)
+        workers = std::min(workers, static_cast<int>(hw));
+
+    auto worker = [&]() {
+        while (true) {
+            // Reserve an attempt before fetching the task so the --max-games
+            // cap counts attempted games exactly, with no overshoot from
+            // in-flight games.
+            if (max_games > 0 &&
+                attempted.fetch_add(1, std::memory_order_relaxed) >=
+                    static_cast<size_t>(max_games))
+                break;
+            const size_t t = next_task.fetch_add(1, std::memory_order_relaxed);
+            if (t >= n_tasks)
+                break;
+            started.fetch_add(1, std::memory_order_relaxed);
+            player(t);
+        }
+    };
+
+    std::vector<std::thread> threads;
+    threads.reserve(static_cast<size_t>(workers - 1));
+    for (int i = 1; i < workers; ++i)
+        threads.emplace_back(worker);
+    worker(); // the calling thread is worker 0
+    for (std::thread& th : threads)
+        th.join();
+    return started.load(std::memory_order_relaxed);
+}
+
 // ---- Process-driving logic ----
 
 ReadOkStatus read_until_ok(Process& proc, const std::string& engine_name, double timeout_s,
                            bool debug, const std::string& context, bool fail_on_error,
-                           std::string& error_out) {
+                           std::string& error_out, const GameOutput* io) {
     const auto start = std::chrono::steady_clock::now();
     std::string last_line;
     std::string error_line;
@@ -344,14 +448,14 @@ ReadOkStatus read_until_ok(Process& proc, const std::string& engine_name, double
         if (!proc.read_line(line, remaining))
             break;
         if (debug)
-            std::cout << "[DEBUG] " << engine_name << " " << context << ": " << line << '\n';
+            out_stream(io) << "[DEBUG] " << engine_name << " " << context << ": " << line << '\n';
         last_line = line;
         if (fail_on_error && error_line.empty() &&
             (starts_with(line, "invalidmove") || starts_with(line, "err")))
             error_line = line;
         if (starts_with(line, "ok")) {
             if (debug)
-                std::cout << "[DEBUG] time " << context << " = " << elapsed_since(start) << '\n';
+                out_stream(io) << "[DEBUG] time " << context << " = " << elapsed_since(start) << '\n';
             if (!error_line.empty()) {
                 error_out = error_line;
                 return ReadOkStatus::Rejected;
@@ -359,13 +463,13 @@ ReadOkStatus read_until_ok(Process& proc, const std::string& engine_name, double
             return ReadOkStatus::Ok;
         }
     }
-    std::cerr << "Warning: Timeout waiting for ok " << engine_name << " " << context << " "
-              << last_line << '\n';
+    err_stream(io) << "Warning: Timeout waiting for ok " << engine_name << " " << context << " "
+                   << last_line << '\n';
     return ReadOkStatus::Timeout;
 }
 
 std::string read_bestmove(Process& proc, const std::string& engine_name, double timeout_s,
-                          bool debug) {
+                          bool debug, const GameOutput* io) {
     const auto start = std::chrono::steady_clock::now();
     std::string best_move;
     std::string last_line;
@@ -377,42 +481,43 @@ std::string read_bestmove(Process& proc, const std::string& engine_name, double 
         if (!proc.read_line(line, remaining))
             break;
         if (debug)
-            std::cout << "[DEBUG] " << engine_name << " response: " << line << '\n';
+            out_stream(io) << "[DEBUG] " << engine_name << " response: " << line << '\n';
         last_line = line;
         if (starts_with(line, "ok")) {
             if (debug)
-                std::cout << "[DEBUG] time reading best move = " << elapsed_since(start) << '\n';
+                out_stream(io) << "[DEBUG] time reading best move = " << elapsed_since(start) << '\n';
             return best_move;
         }
         if (!line.empty())
             best_move = line;
     }
-    std::cerr << "Warning: Timeout waiting for bestmove " << engine_name << " " << last_line
-              << '\n';
+    err_stream(io) << "Warning: Timeout waiting for bestmove " << engine_name << " " << last_line
+                   << '\n';
     return best_move;
 }
 
-bool spawn_and_greet(Process& proc, const EngineSpec& spec, bool debug) {
+bool spawn_and_greet(Process& proc, const EngineSpec& spec, bool debug, const GameOutput* io) {
     if (!proc.spawn(spec.cmd))
         return false;
     if (debug)
-        std::cout << "[DEBUG] Reading greeting from " << spec.name << '\n';
+        out_stream(io) << "[DEBUG] Reading greeting from " << spec.name << '\n';
     std::string err;
     // Best effort, like the Julia original: the return value is not fatal here.
-    read_until_ok(proc, spec.name, 50.0, debug, "greeting", false, err);
+    read_until_ok(proc, spec.name, 50.0, debug, "greeting", false, err, io);
     return true;
 }
 
-void shutdown_engine(Process& proc, const std::string& engine_name, bool debug) {
+void shutdown_engine(Process& proc, const std::string& engine_name, bool debug,
+                     const GameOutput* io) {
     if (debug)
-        std::cout << "[DEBUG] Shutting down engine: " << engine_name << '\n';
+        out_stream(io) << "[DEBUG] Shutting down engine: " << engine_name << '\n';
     proc.shutdown(2.0);
 }
 
 MatchResult play_one_match(const EngineSpec& engine1, const EngineSpec& engine2,
                            double time_limit_s, const std::string& starting_position, bool debug,
-                           Process* proc1_in, Process* proc2_in) {
-    std::cout << "White: " << engine1.name << " vs Black: " << engine2.name << '\n';
+                           Process* proc1_in, Process* proc2_in, const GameOutput* io) {
+    out_stream(io) << "White: " << engine1.name << " vs Black: " << engine2.name << '\n';
     const EngineSpec* specs[2] = {&engine1, &engine2};
     Process owned1;
     Process owned2;
@@ -420,7 +525,7 @@ MatchResult play_one_match(const EngineSpec& engine1, const EngineSpec& engine2,
     for (int i = 0; i < 2; ++i) {
         if (procs[i] == nullptr) {
             Process& p = (i == 0) ? owned1 : owned2;
-            if (!spawn_and_greet(p, *specs[i], debug)) {
+            if (!spawn_and_greet(p, *specs[i], debug, io)) {
                 std::string cmd_str;
                 for (size_t k = 0; k < specs[i]->cmd.size(); ++k) {
                     if (k > 0)
@@ -443,14 +548,14 @@ MatchResult play_one_match(const EngineSpec& engine1, const EngineSpec& engine2,
 
     for (int i = 0; i < 2; ++i) {
         if (debug)
-            std::cout << "[DEBUG] Sending newgame to engine " << (i + 1) << ": " << game_state
-                      << '\n';
+            out_stream(io) << "[DEBUG] Sending newgame to engine " << (i + 1) << ": " << game_state
+                           << '\n';
         if (!procs[i]->write_line("newgame " + game_state))
             return {false, Color::None,
                     "Engine " + specs[i]->name + " failed: could not write newgame"};
         std::string err;
         const ReadOkStatus st =
-            read_until_ok(*procs[i], specs[i]->name, 10.0, debug, "newgame", true, err);
+            read_until_ok(*procs[i], specs[i]->name, 10.0, debug, "newgame", true, err, io);
         if (st == ReadOkStatus::Rejected)
             return {false, Color::None,
                     "Engine " + specs[i]->name +
@@ -467,8 +572,8 @@ MatchResult play_one_match(const EngineSpec& engine1, const EngineSpec& engine2,
     while (move_number < max_moves) {
         ++move_number;
         if (debug)
-            std::cout << "[DEBUG] Move " << move_number << " starting, "
-                      << (cur == 0 ? "White" : "Black") << " to play\n";
+            out_stream(io) << "[DEBUG] Move " << move_number << " starting, "
+                           << (cur == 0 ? "White" : "Black") << " to play\n";
 
         // Ask the current engine for its best move.
         const std::string path_lc = to_lower(specs[cur]->path_hint);
@@ -482,9 +587,9 @@ MatchResult play_one_match(const EngineSpec& engine1, const EngineSpec& engine2,
                     "Engine " + specs[cur]->name + " failed: could not write bestmove"};
         const double response_timeout_s = std::max(5.0, time_limit_s + 2.0);
         const std::string best_move =
-            read_bestmove(*procs[cur], specs[cur]->name, response_timeout_s, debug);
+            read_bestmove(*procs[cur], specs[cur]->name, response_timeout_s, debug, io);
         if (debug)
-            std::cout << "[DEBUG] Bestmove received: " << best_move << '\n';
+            out_stream(io) << "[DEBUG] Bestmove received: " << best_move << '\n';
 
         if (best_move.empty())
             break;
@@ -502,14 +607,15 @@ MatchResult play_one_match(const EngineSpec& engine1, const EngineSpec& engine2,
 
         // Check for endgame on the tracked board.
         if (boards[0].gameover) {
-            std::cout << "=== Game Over ===\n";
-            std::cout << build_game_string(boards[0], move_history, Variant::MLP) << '\n';
+            out_stream(io) << "=== Game Over ===\n";
+            out_stream(io) << build_game_string(boards[0], move_history, Variant::MLP) << '\n';
             if (boards[0].victor == Color::White)
-                std::cout << "Winner: White (" << engine1.name << ")\n\n";
+                out_stream(io) << "Winner: White (" << engine1.name << ")\n\n";
             else if (boards[0].victor == Color::Black)
-                std::cout << "Winner: Black (" << engine2.name << ")\n\n";
+                out_stream(io) << "Winner: Black (" << engine2.name << ")\n\n";
             else
-                std::cout << "Draw between " << engine1.name << " and " << engine2.name << "\n\n";
+                out_stream(io) << "Draw between " << engine1.name << " and " << engine2.name
+                               << "\n\n";
             return {true, boards[0].victor, ""};
         }
 
@@ -525,7 +631,7 @@ MatchResult play_one_match(const EngineSpec& engine1, const EngineSpec& engine2,
                     "Engine " + specs[i]->name + " failed: could not write play " + best_move;
             std::string err;
             const ReadOkStatus st = read_until_ok(*procs[i], specs[i]->name, 10.0, debug,
-                                                  "play " + best_move, true, err);
+                                                  "play " + best_move, true, err, io);
             if (play_error.empty()) {
                 if (st == ReadOkStatus::Rejected)
                     play_error = "Engine " + specs[i]->name +
@@ -543,9 +649,93 @@ MatchResult play_one_match(const EngineSpec& engine1, const EngineSpec& engine2,
     }
 
     if (move_number >= max_moves)
-        std::cout << "=== Game aborted after " << max_moves << " moves (forced draw) ===\n";
+        out_stream(io) << "=== Game aborted after " << max_moves << " moves (forced draw) ===\n";
     return {true, Color::Draw, ""};
 }
+
+namespace {
+
+// Parallel faceoff (PARALLEL_ARENANT_PLAN.md): the games of one faceoff run on
+// a worker pool, each game in its own pair of engine processes (play_one_match
+// with null procs spawns and owns them). Every game logs into its own buffer;
+// the slots are merged in task order, so the report keeps the sequential
+// structure. Faceoffs themselves stay sequential.
+Results faceoff_parallel(const EngineSpec& engine1, const EngineSpec& engine2,
+                         const ArenaOptions& options,
+                         const std::vector<std::string>& positions) {
+    const size_t n = std::min(static_cast<size_t>(options.max_positions), positions.size());
+    const std::vector<GameTask> tasks = build_game_tasks(n, options.reps);
+    const size_t total_games = options.max_games > 0
+                                   ? std::min(tasks.size(), static_cast<size_t>(options.max_games))
+                                   : tasks.size();
+
+    std::vector<PerGameResult> slots(tasks.size());
+    std::mutex io_mutex;
+    std::atomic<size_t> completed{0};
+    const size_t checkpoint_every = 20 * static_cast<size_t>(std::max(1, options.jobs));
+
+    std::cout << "Playing up to " << options.jobs << " games in parallel (--jobs "
+              << options.jobs << ")\n";
+
+    auto player = [&](size_t t) {
+        const GameTask& task = tasks[t];
+        std::ostringstream log;
+        const GameOutput io{&log, &log};
+        const EngineSpec& white = task.engine1_is_white ? engine1 : engine2;
+        const EngineSpec& black = task.engine1_is_white ? engine2 : engine1;
+        MatchResult result;
+        try {
+            // Justified exception use: the dialect bans try/catch in engine
+            // code; this is the arena tool, and an exception escaping a worker
+            // thread would std::terminate the whole run. Per-game failure
+            // isolation is the point of the parallel mode (plan section 4).
+            result = play_one_match(white, black, options.time_limit_s,
+                                    positions[task.position_index], options.full_debug,
+                                    nullptr, nullptr, &io);
+        } catch (const std::exception& e) {
+            result = MatchResult{false, Color::None, std::string("exception: ") + e.what()};
+        }
+        const size_t done_count = completed.fetch_add(1, std::memory_order_relaxed) + 1;
+        std::lock_guard<std::mutex> lock(io_mutex);
+        slots[t].result = std::move(result);
+        slots[t].log = log.str();
+        slots[t].done = true;
+        std::cout << "--- game: position " << (task.position_index + 1) << ", rep "
+                  << (task.rep + 1) << ", "
+                  << (task.engine1_is_white ? "game 1 (engine1 White)" : "game 2 (engine2 White)")
+                  << " ---\n";
+        std::cout << slots[t].log;
+        if (!slots[t].result.ok)
+            std::cerr << "Warning: " << game_label(task) << ": " << slots[t].result.error << '\n';
+        if (done_count % checkpoint_every == 0) {
+            Results snapshot;
+            std::vector<std::string> snapshot_errors;
+            size_t snapshot_positions = 0;
+            merge_game_slots(tasks, slots, snapshot, snapshot_errors, snapshot_positions);
+            std::cout << format_results_block(snapshot, snapshot_positions, total_games, n,
+                                              engine1.name, engine2.name, snapshot_errors);
+        }
+    };
+
+    run_parallel_tasks(tasks.size(), options.jobs, options.max_games, player);
+
+    Results results;
+    std::vector<std::string> errors_log;
+    size_t positions_played = 0;
+    merge_game_slots(tasks, slots, results, errors_log, positions_played);
+
+    const std::string block = format_results_block(results, positions_played, total_games, n,
+                                                   engine1.name, engine2.name, errors_log);
+    std::cout << block;
+    if (!options.results_path.empty()) {
+        std::ofstream out(options.results_path, std::ios::app);
+        out << block;
+    }
+    std::cout << std::string(70, '=') << '\n';
+    return results;
+}
+
+} // namespace
 
 Results faceoff(const EngineSpec& engine1, const EngineSpec& engine2, const ArenaOptions& options) {
     const std::string bar(70, '=');
@@ -555,6 +745,9 @@ Results faceoff(const EngineSpec& engine1, const EngineSpec& engine2, const Aren
               << bar << "\n\n";
 
     const std::vector<std::string> positions = read_positions(options.positions_file);
+
+    if (options.jobs > 1)
+        return faceoff_parallel(engine1, engine2, options, positions);
 
     // Spawn the engines once and reuse them across all games.
     Process proc1;
@@ -571,8 +764,9 @@ Results faceoff(const EngineSpec& engine1, const EngineSpec& engine2, const Aren
 
     const size_t n = std::min(static_cast<size_t>(options.max_positions), positions.size());
     // Planned totals for the played/total display: every capped position gets
-    // `reps` games, unless --max-games lowers the cap.
-    const size_t planned_games = n * static_cast<size_t>(options.reps);
+    // `reps` reps of two games (both color assignments), unless --max-games
+    // lowers the cap.
+    const size_t planned_games = n * static_cast<size_t>(options.reps) * 2;
     const size_t total_games = options.max_games > 0
                                     ? std::min(planned_games, static_cast<size_t>(options.max_games))
                                     : planned_games;
