@@ -327,6 +327,15 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
     for (usize action_i = 0; action_i < action_count; action_i++) {
         const Action action = buffer[action_i];
 
+        // At qsearch leaves (depth_to_go == 0) the noisy filter can leave the action
+        // list empty, in which case move generation appends a PASS. That PASS is not
+        // a legal move here — quiet moves exist, the filter just hid them. Searching
+        // it would let the side to move skip their move and hand the opponent a free
+        // tempo, so skip it and fall back to the stand-pat score.
+        if (d.depth_to_go == 0 && action.kind == ActionKind::PASS) {
+            continue;
+        }
+
         if (!board.do_action(action)) {
             SPDLOG_DEBUG("err: unable to do action {}", action_debug_string(action));
             print_board_visual(board);
