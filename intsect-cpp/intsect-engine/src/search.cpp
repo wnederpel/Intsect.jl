@@ -393,17 +393,21 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
     } else {
         bound = Bound::EXACT;
     }
-    res.entry.overwrite_if_better(
-        TTData{
-            .action = best_action_this_lvl,
-            .key = u16(curr_hash >> (64 - 16)),
-            .score = mate_score_to_tt(score_this_lvl, d.search_depth),
-            .depth = u8(d.depth_to_go),
-            .generation = shared_data.TT.generation,
-            .bound = bound,
-            .pv = d.is_pv,
-        },
-        shared_data.TT.generation);
+    // Don't store results when in the q_search, they're incomplete because of limited move
+    // generation
+    if (d.depth_to_go != 0) {
+        res.entry.overwrite_if_better(
+            TTData{
+                .action = best_action_this_lvl,
+                .key = u16(curr_hash >> (64 - 16)),
+                .score = mate_score_to_tt(score_this_lvl, d.search_depth),
+                .depth = u8(d.depth_to_go),
+                .generation = shared_data.TT.generation,
+                .bound = bound,
+                .pv = d.is_pv,
+            },
+            shared_data.TT.generation);
+    }
     return MinimaxOutput{best_action_this_lvl, score_this_lvl};
 }
 
