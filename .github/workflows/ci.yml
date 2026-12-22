@@ -63,8 +63,10 @@ jobs:
         run: cmake --build --preset release
 
       - name: Format
+        if: runner.os == 'Linux' # We only need to do this once and on windows clang-format was not installed
         working-directory: intsect-cpp
-        run: find . -iname '*.hpp' -o -iname '*.cpp' | xargs clang-format -n -Werror
+        run: find intsect-engine intsect-cli intsect-arenant intsect-tests intsect-tools \
+            -iname '*.hpp' -o -iname '*.cpp' | xargs clang-format -n -Werror
 
       - name: Run tests
         working-directory: intsect-cpp
