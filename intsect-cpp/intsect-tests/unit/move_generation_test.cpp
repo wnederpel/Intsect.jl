@@ -953,3 +953,193 @@ TEST_CASE("is_noisy_move: own queen moving from >=5 surrounded to <=3 surrounded
     CHECK(count_occupied_neighs(board2, wQ_loc) == 3);
     CHECK(!is_noisy_move(board2, wQ_loc, neighs[5], Color::White));
 }
+
+TEST_CASE("is_noisy_move: climb onto a covered enemy queen is noisy (queen_pos based)") {
+    Board board{Variant::MLP};
+    const int bQ_loc = MID;
+    const int wB_loc = apply_direction(MID, Direction::E);
+
+    put(board, bQ_loc, Color::Black, Bug::QUEEN, 0);
+    put(board, bQ_loc, Color::Black, Bug::BEETLE, 0, 1); // covers the queen, height 2
+    board.queen_pos_black = bQ_loc; // check_gameover keeps this while she is underground
+    put(board, wB_loc, Color::White, Bug::BEETLE, 0);
+
+    // The top tile of the queen's stack is the beetle, not the queen.
+    REQUIRE(get_tile_bug(board.get_tile_on_board(bQ_loc)) == Bug::BEETLE);
+    REQUIRE(get_tile_height(board.get_tile_on_board(bQ_loc)) == 2);
+    CHECK(is_noisy_move(board, wB_loc, bQ_loc, Color::White));
+
+    // Climbing onto our own covered queen is not noisy.
+    Board board2{Variant::MLP};
+    const int wQ_loc = apply_direction(MID, Direction::W);
+    put(board2, wQ_loc, Color::White, Bug::QUEEN, 0);
+    put(board2, wQ_loc, Color::White, Bug::BEETLE, 1, 1);
+    board2.queen_pos_white = wQ_loc;
+    put(board2, wB_loc, Color::White, Bug::BEETLE, 0);
+    CHECK(!is_noisy_move(board2, wB_loc, wQ_loc, Color::White));
+}
+
+TEST_CASE("is_noisy_move: noisy rules mirror for black to move against a covered white queen") {
+    Board board{Variant::MLP};
+    const int wQ_loc = MID;
+    const int bB_loc = apply_direction(MID, Direction::E);
+
+    put(board, wQ_loc, Color::White, Bug::QUEEN, 0);
+    put(board, wQ_loc, Color::White, Bug::BEETLE, 0, 1); // own beetle covers the white queen
+    board.queen_pos_white = wQ_loc;
+    put(board, bB_loc, Color::Black, Bug::BEETLE, 0);
+
+    REQUIRE(get_tile_bug(board.get_tile_on_board(wQ_loc)) == Bug::BEETLE);
+    CHECK(is_noisy_move(board, bB_loc, wQ_loc, Color::Black));
+}
+
+TEST_CASE("is_noisy_move: ground shuffle around the enemy queen is not noisy, joining from outside is") {
+    Board board{Variant::MLP};
+    const int bQ_loc = MID;
+    const std::array<int, 6> ring = all_neighs(bQ_loc);
+    board.queen_pos_black = bQ_loc;
+    put(board, bQ_loc, Color::Black, Bug::QUEEN, 0);
+
+    // ring[0] holds the white mover, ring[1..3] are occupied, ring[4] (goal) and
+    // ring[5] are free: the queen has exactly 4 occupied neighbors.
+    put(board, ring[0], Color::White, Bug::ANT, 0);
+    for (int i = 1; i < 4; ++i)
+        put(board, ring[static_cast<size_t>(i)], Color::Black, Bug::SPIDER, static_cast<u8>(i));
+    const int goal = ring[4];
+    REQUIRE(count_occupied_neighs(board, bQ_loc) == 4);
+    // goal's occupied neighbors: the queen and ring[3] (ring[0] is not adjacent to
+    // ring[4]) -> the pin proxy stays silent for both cases below.
+    REQUIRE(count_occupied_neighs(board, goal) == 2);
+
+    // Shuffle: the mover already sits next to the queen at ground level, so moving
+    // to another queen-adjacent spot changes nothing.
+    CHECK(!is_noisy_move(board, ring[0], goal, Color::White));
+
+    // Joining from outside the queen's neighborhood adds a surround tile.
+    int outside = -1;
+    for (int n : all_neighs(goal)) {
+        if (n != bQ_loc && n != ring[3] && n != ring[5]) {
+            outside = n;
+            break;
+        }
+    }
+    REQUIRE(outside >= 0);
+    put(board, outside, Color::White, Bug::ANT, 1);
+    CHECK(is_noisy_move(board, outside, goal, Color::White));
+}
+
+TEST_CASE("is_noisy_move: descending off a stack next to the enemy queen still adds a surround tile") {
+    const int bQ_loc = MID;
+    const std::array<int, 6> ring = all_neighs(bQ_loc);
+    const int goal = ring[4];
+
+    // Mover on top of a stack at ring[0] (height 2): the origin stays occupied after
+    // the descent, so the move adds a tile around the queen (4 + 1 = 5).
+    Board board{Variant::MLP};
+    board.queen_pos_black = bQ_loc;
+    put(board, bQ_loc, Color::Black, Bug::QUEEN, 0);
+    put(board, ring[0], Color::Black, Bug::SPIDER, 0);
+    put(board, ring[0], Color::White, Bug::BEETLE, 0, 1);
+    for (int i = 1; i < 4; ++i)
+        put(board, ring[static_cast<size_t>(i)], Color::Black, Bug::SPIDER, static_cast<u8>(i));
+    REQUIRE(count_occupied_neighs(board, bQ_loc) == 4);
+    REQUIRE(count_occupied_neighs(board, goal) == 2); // pin proxy silent
+    CHECK(is_noisy_move(board, ring[0], goal, Color::White));
+
+    // Same configuration with the mover at ground level: a pure shuffle, not noisy.
+    Board board2{Variant::MLP};
+    board2.queen_pos_black = bQ_loc;
+    put(board2, bQ_loc, Color::Black, Bug::QUEEN, 0);
+    put(board2, ring[0], Color::White, Bug::BEETLE, 0);
+    for (int i = 1; i < 4; ++i)
+        put(board2, ring[static_cast<size_t>(i)], Color::Black, Bug::SPIDER, static_cast<u8>(i));
+    REQUIRE(count_occupied_neighs(board2, bQ_loc) == 4);
+    CHECK(!is_noisy_move(board2, ring[0], goal, Color::White));
+}
+
+TEST_CASE("is_noisy_move: pin proxy ignores relocated pins at ground level") {
+    const int P1 = MID;                             // enemy ant, the mover's only neighbor
+    const int X = apply_direction(MID, Direction::E); // origin
+    const int P2 = 40;                              // second enemy ant
+    const int Y = apply_direction(40, Direction::E); // goal, next to P2 only
+
+    // The origin already has exactly one occupied neighbor, an enemy ant, so moving
+    // to the same configuration around another enemy ant just relocates the pin.
+    Board board{Variant::MLP};
+    put(board, P1, Color::Black, Bug::ANT, 0);
+    put(board, X, Color::White, Bug::ANT, 0);
+    put(board, P2, Color::Black, Bug::ANT, 1);
+    CHECK(!is_noisy_move(board, X, Y, Color::White));
+}
+
+TEST_CASE("is_noisy_move: pin proxy fires for a newly created pin") {
+    const int P1 = MID;
+    const int X = apply_direction(MID, Direction::E);
+    const int P2 = 40;
+    const int Y = apply_direction(40, Direction::E);
+
+    // The origin has two occupied neighbors, so the single-enemy-ant configuration
+    // at the goal is new.
+    Board board{Variant::MLP};
+    put(board, P1, Color::Black, Bug::ANT, 0);
+    put(board, X, Color::White, Bug::ANT, 0);
+    put(board, apply_direction(MID, Direction::NE), Color::White, Bug::SPIDER, 0);
+    put(board, P2, Color::Black, Bug::ANT, 1);
+    CHECK(is_noisy_move(board, X, Y, Color::White));
+}
+
+TEST_CASE("is_noisy_move: pin proxy origin check is skipped on top of a stack") {
+    const int P1 = MID;
+    const int X = apply_direction(MID, Direction::E);
+    const int P2 = 40;
+    const int Y = apply_direction(40, Direction::E);
+
+    // A piece on top of a stack (height 2) cannot have been pinning, so the same
+    // neighbor configuration as the relocated-pin case is noisy now.
+    Board board{Variant::MLP};
+    put(board, P1, Color::Black, Bug::ANT, 0);
+    put(board, X, Color::Black, Bug::SPIDER, 0);
+    put(board, X, Color::White, Bug::BEETLE, 0, 1);
+    put(board, P2, Color::Black, Bug::ANT, 1);
+    CHECK(is_noisy_move(board, X, Y, Color::White));
+}
+
+TEST_CASE("is_noisy_move: pin proxy counts the origin stack when descending next to it") {
+    const int X = MID;
+    const int Y = apply_direction(MID, Direction::E);
+    const int P2 = apply_direction(Y, Direction::NE); // enemy ant at the goal, not at X
+
+    // Height 2 at the origin: the stack remains occupied after the descent, so the
+    // goal has two occupied neighbors (origin and enemy ant) and no pin is created.
+    Board board{Variant::MLP};
+    put(board, X, Color::Black, Bug::SPIDER, 0);
+    put(board, X, Color::White, Bug::BEETLE, 0, 1);
+    put(board, P2, Color::Black, Bug::ANT, 0);
+    CHECK(!is_noisy_move(board, X, Y, Color::White));
+}
+
+TEST_CASE("is_noisy_move: pin proxy fires when a ground-level origin empties next to the goal") {
+    const int X = MID;
+    const int Y = apply_direction(MID, Direction::E);
+    const int P2 = apply_direction(Y, Direction::NE);
+
+    // Height 1 at the origin: the origin empties, the goal's only occupied neighbor
+    // is the enemy ant, and the origin held no pin configuration -> noisy.
+    Board board{Variant::MLP};
+    put(board, X, Color::White, Bug::BEETLE, 0);
+    put(board, P2, Color::Black, Bug::ANT, 0);
+    CHECK(is_noisy_move(board, X, Y, Color::White));
+}
+
+TEST_CASE("is_noisy_move: climbing onto a stack cannot pin") {
+    const int X = MID;
+    const int Y = apply_direction(MID, Direction::E);
+    const int P2 = apply_direction(Y, Direction::NE);
+
+    // The stack below the goal keeps the hive connected, so no pin is created.
+    Board board{Variant::MLP};
+    put(board, X, Color::White, Bug::BEETLE, 0);
+    put(board, Y, Color::Black, Bug::SPIDER, 0);
+    put(board, P2, Color::Black, Bug::ANT, 0);
+    CHECK(!is_noisy_move(board, X, Y, Color::White));
+}

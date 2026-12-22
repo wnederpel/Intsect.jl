@@ -584,23 +584,42 @@ inline void bugmoves(Board& board, int loc, int bug, u8 height, const HexSet& is
 }
 
 // Quiescence filter: a move is "noisy" (worth searching at a qsearch leaf) when it
-//   - climbs onto the enemy queen,
-//   - adds the 5th tile around the enemy queen,
-//   - pins an enemy ant, queen, mosquito or beetle, or
+//   - climbs onto the enemy queen's stack (located via queen_pos_*, so also when
+//     she is covered and not the top tile),
+//   - newly adds a 5th+ tile around the enemy queen (a ground-level shuffle between
+//     two queen-adjacent spots changes nothing; a descent off a stack does add a
+//     tile, because the origin stack remains occupied),
+//   - newly pins an enemy ant, queen, mosquito or beetle (the origin must not
+//     already hold the same single-enemy-AQMB configuration; a piece on top of a
+//     stack can never pin, so the origin check only applies at height 1), or
 //   - moves our own queen from a semi-surrounded spot (>= 5 occupied neighs) to a
 //     less surrounded one (<= 3).
+//
+// Height aware: the mover is always the top tile of its origin stack. At height 1
+// the origin becomes empty after the move; at height >= 2 (descending off a stack)
+// the origin stays occupied, which affects both the goal's neighbor count and the
+// surround count around the queen.
 [[nodiscard]] inline bool is_noisy_move(Board& board, int from_loc, int goal_loc,
                                         Color current_color) {
     const u8 goal_tile = board.get_tile_on_board(goal_loc);
+    const u8 from_tile = board.get_tile_on_board(from_loc);
+    const int from_height = get_tile_height(from_tile);
     const Color enemy = other_color(current_color);
+    // Actual loc of the enemy queen, valid even when she is covered (not the top
+    // tile of her stack): check_gameover keeps queen_pos_* up to date on every
+    // do/undo, falling back to the stored loc while she is underground.
+    const int enemy_queen_loc =
+        (current_color == Color::White) ? board.queen_pos_black : board.queen_pos_white;
 
+    // Climb onto the enemy queen's stack. Compare locations, not top tiles: she is
+    // still on that loc when another piece covers her.
+    if (goal_loc == enemy_queen_loc)
+        return true;
     if (goal_tile != EMPTY_TILE && get_tile_bug(goal_tile) == Bug::QUEEN &&
         get_tile_color(goal_tile) == enemy)
-        return true;
+        return true; // fallback in case queen_pos is ever stale
 
     if (goal_tile == EMPTY_TILE) {
-        const int enemy_queen_loc =
-            (current_color == Color::White) ? board.queen_pos_black : board.queen_pos_white;
         if (enemy_queen_loc >= 0) {
             bool goal_touches_queen = false;
             bool from_touches_queen = false;
@@ -613,21 +632,25 @@ inline void bugmoves(Board& board, int loc, int bug, u8 height, const HexSet& is
                 if (board.get_tile_on_board(neigh) != EMPTY_TILE)
                     ++queen_occupied_neighs;
             }
-            const int neighs_after = queen_occupied_neighs + 1 - (from_touches_queen ? 1 : 0);
-            if (goal_touches_queen && neighs_after >= 5)
+            // Net surround change is +1 for the goal; the origin stops counting only
+            // when the mover leaves it empty (height 1). A ground-level shuffle
+            // between two queen-adjacent spots changes nothing and is not noisy.
+            const bool ground_shuffle = from_touches_queen && from_height == 1;
+            if (goal_touches_queen && !ground_shuffle && queen_occupied_neighs + 1 >= 5)
                 return true;
         }
-    }
 
-    // Cheap pin proxy (17x faster than the full articulation-point DFS, 98% recall):
-    // if the moved piece lands on a spot with exactly one occupied neighbor and that
-    // neighbor is an enemy ant/queen/mosquito/beetle, the move likely pins it.
-    if (goal_tile == EMPTY_TILE) {
+        // Cheap pin proxy (17x faster than the full articulation-point DFS, 98%
+        // recall): the mover lands at ground level on a spot with exactly one
+        // occupied neighbor that is an enemy ant/queen/mosquito/beetle. The origin
+        // counts as an occupied neighbor of the goal unless the mover leaves it
+        // empty (height 1). Climbs onto stacks never pin (the stack below keeps the
+        // hive connected), which is why this requires an empty goal.
         int goal_occ = 0;
         int the_neigh = -1;
         for (int n : all_neighs(goal_loc)) {
-            if (n == from_loc)
-                continue;
+            if (n == from_loc && from_height == 1)
+                continue; // origin becomes empty after the move
             if (board.get_tile_on_board(n) != EMPTY_TILE) {
                 ++goal_occ;
                 the_neigh = n;
@@ -637,13 +660,38 @@ inline void bugmoves(Board& board, int loc, int bug, u8 height, const HexSet& is
             const u8 nt = board.get_tile_on_board(the_neigh);
             if (get_tile_color(nt) == enemy) {
                 const Bug nb = get_tile_bug(nt);
-                if (nb == Bug::ANT || nb == Bug::QUEEN || nb == Bug::MOSQUITO || nb == Bug::BEETLE)
+                if (nb == Bug::ANT || nb == Bug::QUEEN || nb == Bug::MOSQUITO || nb == Bug::BEETLE) {
+                    // Newly created pin only: at height 1 the origin may already hold
+                    // the same single-enemy-AQMB configuration, in which case the move
+                    // just relocates an existing pin. At height >= 2 the mover sat on
+                    // top of a stack and cannot have been pinning anything.
+                    if (from_height == 1) {
+                        int from_occ = 0;
+                        int from_neigh = -1;
+                        for (int n : all_neighs(from_loc)) {
+                            if (board.get_tile_on_board(n) != EMPTY_TILE) {
+                                ++from_occ;
+                                from_neigh = n;
+                            }
+                        }
+                        if (from_occ == 1 && from_neigh >= 0) {
+                            const u8 ft = board.get_tile_on_board(from_neigh);
+                            if (get_tile_color(ft) == enemy) {
+                                const Bug fb = get_tile_bug(ft);
+                                if (fb == Bug::ANT || fb == Bug::QUEEN || fb == Bug::MOSQUITO ||
+                                    fb == Bug::BEETLE)
+                                    return false; // already pinning from the origin spot
+                            }
+                        }
+                    }
                     return true;
+                }
             }
         }
     }
 
-    const u8 from_tile = board.get_tile_on_board(from_loc);
+    // Own queen escaping a semi-surround. The mover is the top tile at the origin,
+    // so a covered queen correctly does not trigger this.
     if (get_tile_bug(from_tile) == Bug::QUEEN && get_tile_color(from_tile) == current_color &&
         count_occupied_neighs(board, from_loc) >= 5 && count_occupied_neighs(board, goal_loc) <= 3)
         return true;
