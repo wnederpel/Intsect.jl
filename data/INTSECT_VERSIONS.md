@@ -8,3 +8,6 @@ aspiration window + killer move
 
 # 1.2 
 small improvements to eval
+
+# 1.3
+Implement first version of quiescence search.

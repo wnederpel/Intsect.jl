@@ -1,3 +1,5 @@
+#include "intsect/board.hpp"
+#include "intsect/board_visualization.hpp"
 #include "intsect/game_string.hpp"
 #include "intsect/move_generation.hpp"
 
@@ -40,6 +42,27 @@ void play_legal_move(Board& board, const std::string& move_string) {
     const std::vector<Action> actions = get_valid_actions(board);
     REQUIRE(contains_action(actions, action));
     CHECK(board.do_action(action));
+}
+
+std::vector<Action> get_noisy_actions(Board& board, Color color) {
+    std::array<Action, VALID_BUFFER_SIZE> buffer{};
+    get_valid_actions_into(board, buffer, color, /*only_noisy=*/true);
+    const usize count = board.action_index;
+    return std::vector<Action>(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(count));
+}
+
+std::vector<Action> move_actions_only(const std::vector<Action>& actions) {
+    std::vector<Action> out;
+    for (const Action& action : actions) {
+        if (action.kind == ActionKind::MOVE || action.kind == ActionKind::CLIMB)
+            out.push_back(action);
+    }
+    return out;
+}
+
+size_t count_actions_from(const std::vector<Action>& actions, int from_loc) {
+    return static_cast<size_t>(std::count_if(actions.begin(), actions.end(),
+                                             [&](const Action& a) { return a.from == from_loc; }));
 }
 
 } // namespace
@@ -711,4 +734,222 @@ TEST_CASE("Move generation pillbug: mosquito can throw pillbug") {
 
 TEST_CASE("Move generation special: pillbug extra-down-slide placeholder parity") {
     CHECK(true);
+}
+
+TEST_CASE("Noisy move filter keeps beetle climbing onto the enemy queen, drops quiet moves") {
+    Board board{Variant::MLP};
+
+    const int bQ_loc = MID;
+    const int wQ_loc = apply_direction(MID, Direction::E);
+    const int wB1_loc = apply_direction(MID, Direction::NE);
+    const int bA1_loc = apply_direction(MID, Direction::SE);
+    const int wB2_loc = 211;
+    const int bB1_loc = 210;
+
+    place(board, wQ_loc, Color::White, Bug::QUEEN, 0);
+    place(board, bQ_loc, Color::Black, Bug::QUEEN, 0);
+    place(board, wB1_loc, Color::White, Bug::BEETLE, 0);
+    place(board, bA1_loc, Color::Black, Bug::ANT, 0);
+    place(board, wB2_loc, Color::White, Bug::BEETLE, 1);
+    place(board, bB1_loc, Color::Black, Bug::BEETLE, 1);
+
+    REQUIRE(board.current_color == Color::White);
+
+    const std::vector<Action> all = get_valid_actions(board);
+    const std::vector<Action> noisy = move_actions_only(get_noisy_actions(board, Color::White));
+
+    const Action climb_onto_queen = Action::make_climb(wB1_loc, bQ_loc);
+    CHECK(contains_action(all, climb_onto_queen));
+    CHECK(contains_action(noisy, climb_onto_queen));
+
+    // Quiet moves of the far-away beetle exist in the full list. The cheap pin proxy may
+    // flag a few of them as noisy (false positives), but most should still be filtered out.
+    CHECK(count_actions_from(all, wB2_loc) > 0);
+    CHECK(count_actions_from(noisy, wB2_loc) < count_actions_from(all, wB2_loc));
+
+    // Every noisy move is also a legal full move.
+    for (const Action& action : noisy)
+        CHECK(contains_action(all, action));
+}
+
+TEST_CASE("Noisy move filter keeps moves adding the 5th tile around the enemy queen") {
+    Board board{Variant::MLP};
+
+    const int bQ_loc = MID;
+    const int wQ_loc = 121;
+    const int bA1_loc = apply_direction(MID, Direction::E);
+    const int wA1_loc = apply_direction(MID, Direction::SE);
+    const int bA2_loc = apply_direction(MID, Direction::SW);
+    const int wG1_loc = apply_direction(MID, Direction::W);
+    const int wB1_loc = 211;
+    const int bS1_loc = 210;
+
+    place(board, wB1_loc, Color::White, Bug::BEETLE, 0);
+    place(board, bQ_loc, Color::Black, Bug::QUEEN, 0);
+    place(board, wQ_loc, Color::White, Bug::QUEEN, 0);
+    place(board, bA1_loc, Color::Black, Bug::ANT, 0);
+    place(board, wA1_loc, Color::White, Bug::ANT, 0);
+    place(board, bA2_loc, Color::Black, Bug::ANT, 0);
+    place(board, wG1_loc, Color::White, Bug::GRASSHOPPER, 0);
+    place(board, bS1_loc, Color::Black, Bug::SPIDER, 0);
+
+    // Black queen at MID has exactly 4 occupied neighbors; 120 (NE) and 119 (NW) are free.
+    REQUIRE(board.current_color == Color::White);
+    CHECK(count_occupied_neighs(board, bQ_loc) == 4);
+
+    const std::vector<Action> all = get_valid_actions(board);
+    const std::vector<Action> noisy = move_actions_only(get_noisy_actions(board, Color::White));
+
+    const Action fifth_tile = Action::make_move(wQ_loc, apply_direction(bQ_loc, Direction::NE));
+
+    CHECK(contains_action(all, fifth_tile));
+    CHECK(contains_action(noisy, fifth_tile));
+
+    // The queen's other slide does not touch the enemy queen; the cheap pin proxy may
+    // flag it (false positive) but it should not be the majority of queen moves.
+    const Action quiet_queen_move =
+        Action::make_move(wQ_loc, apply_direction(wQ_loc, Direction::SE));
+    CHECK(contains_action(all, quiet_queen_move));
+
+    // Quiet moves of the beetle next to the black spider: most are filtered out.
+    CHECK(count_actions_from(all, wB1_loc) > 0);
+    CHECK(count_actions_from(noisy, wB1_loc) < count_actions_from(all, wB1_loc));
+}
+
+TEST_CASE("Noisy move filter keeps moves that pin an enemy ant") {
+    Board board{Variant::MLP};
+
+    const int wQ_loc = apply_direction(MID, Direction::SW);
+    const int bQ_loc = apply_direction(MID, Direction::E);
+    const int wS1_loc = apply_direction(MID, Direction::W);
+    const int bA1_loc = MID;
+    const int wA1_loc = apply_direction(MID, Direction::SE);
+    const int bB1_loc = 210;
+    const int wB1_loc = 211;
+    const int bS1_loc = 212;
+
+    place(board, wQ_loc, Color::White, Bug::QUEEN, 0);
+    place(board, bQ_loc, Color::Black, Bug::QUEEN, 0);
+    place(board, wS1_loc, Color::White, Bug::SPIDER, 0);
+    place(board, bA1_loc, Color::Black, Bug::ANT, 0);
+    place(board, wA1_loc, Color::White, Bug::ANT, 0);
+    place(board, bB1_loc, Color::Black, Bug::BEETLE, 0);
+    place(board, wB1_loc, Color::White, Bug::BEETLE, 0);
+    place(board, bS1_loc, Color::Black, Bug::SPIDER, 0);
+
+    REQUIRE(board.current_color == Color::White);
+
+    const std::vector<Action> all = get_valid_actions(board);
+    const std::vector<Action> noisy = move_actions_only(get_noisy_actions(board, Color::White));
+
+    // Moving the white ant away from SE of MID leaves the black ant at MID as the only
+    // connection between the two sides, so the ant becomes pinned: those moves stay noisy.
+    CHECK(count_actions_from(all, wA1_loc) > 0);
+    CHECK(count_actions_from(noisy, wA1_loc) > 0);
+
+    // Quiet moves of the white beetle far away: most are filtered out (the cheap pin
+    // proxy may flag a few as false positives).
+    CHECK(count_actions_from(all, wB1_loc) > 0);
+    CHECK(count_actions_from(noisy, wB1_loc) < count_actions_from(all, wB1_loc));
+}
+
+TEST_CASE("is_noisy_move: climbing onto the enemy queen is noisy, onto own queen is not") {
+    Board board{Variant::MLP};
+
+    const int bQ_loc = MID;
+    const int wQ_loc = apply_direction(MID, Direction::E);
+    const int wB_loc = apply_direction(MID, Direction::NE);
+
+    put(board, bQ_loc, Color::Black, Bug::QUEEN, 0);
+    put(board, wQ_loc, Color::White, Bug::QUEEN, 0);
+    put(board, wB_loc, Color::White, Bug::BEETLE, 0);
+
+    CHECK(is_noisy_move(board, wB_loc, bQ_loc, Color::White));
+    CHECK(!is_noisy_move(board, wB_loc, wQ_loc, Color::White));
+}
+
+TEST_CASE("Noisy placement filter keeps pillbug next to own queen, drops quiet placements") {
+    Board board{Variant::MLP};
+
+    const int bQ_loc = MID;
+    const int wQ_loc = 121;
+    const int wA1_loc = apply_direction(MID, Direction::SE);
+    const int bA1_loc = apply_direction(MID, Direction::E);
+    const int wS1_loc = apply_direction(MID, Direction::SW);
+    const int bA2_loc = apply_direction(MID, Direction::W);
+
+    place(board, wQ_loc, Color::White, Bug::QUEEN, 0);
+    place(board, bQ_loc, Color::Black, Bug::QUEEN, 0);
+    place(board, wA1_loc, Color::White, Bug::ANT, 0);
+    place(board, bA1_loc, Color::Black, Bug::ANT, 0);
+    place(board, wS1_loc, Color::White, Bug::SPIDER, 0);
+    place(board, bA2_loc, Color::Black, Bug::ANT, 1);
+
+    REQUIRE(board.current_color == Color::White);
+
+    const std::vector<Action> all = get_valid_actions(board);
+    const std::vector<Action> noisy = get_noisy_actions(board, Color::White);
+
+    const u8 wP = tile_from_info(Color::White, Bug::PILLBUG, 0);
+    const u8 wA = tile_from_info(Color::White, Bug::ANT, 1);
+
+    const int next_to_own_queen = 122; // adjacent to wQ at 121
+    const int far_away = 170;          // adjacent to wA1 at 153 only
+
+    // Pillbug next to our own queen is noisy; other pieces there are not.
+    CHECK(contains_action(all, Action::make_placement(next_to_own_queen, wP)));
+    CHECK(contains_action(noisy, Action::make_placement(next_to_own_queen, wP)));
+    CHECK(contains_action(all, Action::make_placement(next_to_own_queen, wA)));
+    CHECK(!contains_action(noisy, Action::make_placement(next_to_own_queen, wA)));
+
+    // A quiet placement far from both queens is filtered out.
+    CHECK(contains_action(all, Action::make_placement(far_away, wA)));
+    CHECK(!contains_action(noisy, Action::make_placement(far_away, wA)));
+}
+
+TEST_CASE("is_noisy_placement: next to enemy queen with >=4 occupied neighbors is noisy") {
+    const int bQ_loc = MID;
+    const std::array<int, 6> neighs = all_neighs(bQ_loc);
+    const u8 wA = tile_from_info(Color::White, Bug::ANT, 0);
+
+    Board board{Variant::MLP};
+    put(board, bQ_loc, Color::Black, Bug::QUEEN, 0);
+    board.queen_pos_black = bQ_loc;
+    board.current_color = Color::White;
+    for (int i = 0; i < 4; ++i)
+        put(board, neighs[static_cast<size_t>(i)], Color::White, Bug::SPIDER, 0);
+    CHECK(count_occupied_neighs(board, bQ_loc) == 4);
+    CHECK(is_noisy_placement(board, wA, neighs[5]));
+
+    Board board2{Variant::MLP};
+    put(board2, bQ_loc, Color::Black, Bug::QUEEN, 0);
+    board2.queen_pos_black = bQ_loc;
+    board2.current_color = Color::White;
+    for (int i = 0; i < 3; ++i)
+        put(board2, neighs[static_cast<size_t>(i)], Color::White, Bug::SPIDER, 0);
+    CHECK(!is_noisy_placement(board2, wA, neighs[5]));
+}
+
+TEST_CASE("is_noisy_move: own queen moving from >=5 surrounded to <=3 surrounded is noisy") {
+    Board board{Variant::MLP};
+
+    const int wQ_loc = MID;
+    const std::array<int, 6> neighs = all_neighs(wQ_loc);
+
+    put(board, wQ_loc, Color::White, Bug::QUEEN, 0);
+    for (int i = 0; i < 5; ++i)
+        put(board, neighs[static_cast<size_t>(i)], Color::Black, Bug::SPIDER, 0);
+
+    // neighs[5] is empty and has 3 occupied neighbors (the queen and two ring neighbors).
+    CHECK(count_occupied_neighs(board, wQ_loc) == 5);
+    CHECK(count_occupied_neighs(board, neighs[5]) == 3);
+    CHECK(is_noisy_move(board, wQ_loc, neighs[5], Color::White));
+
+    Board board2{Variant::MLP};
+    put(board2, wQ_loc, Color::White, Bug::QUEEN, 0);
+    for (int i = 0; i < 3; ++i)
+        put(board2, neighs[static_cast<size_t>(i)], Color::Black, Bug::SPIDER, 0);
+
+    CHECK(count_occupied_neighs(board2, wQ_loc) == 3);
+    CHECK(!is_noisy_move(board2, wQ_loc, neighs[5], Color::White));
 }

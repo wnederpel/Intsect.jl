@@ -1,6 +1,7 @@
 #include "intsect/evaluate.hpp"
 
 #include "intsect/move_generation.hpp"
+#include "intsect/tile.hpp"
 #include "intsect/types.hpp"
 
 #include <algorithm>
@@ -60,7 +61,10 @@ namespace intsect {
     }
 
     // An empty neighbour is an escape square for the queen: good while she can move.
-    float score = 2.0F * static_cast<float>(free_spots);
+    // The weight grows late game (queen surround decides games at high ply).
+    const float free_spot_weight =
+        2.0F + std::clamp((static_cast<float>(board.ply) - 25.0F) / 15.0F, 0.0F, 2.0F);
+    float score = free_spot_weight * static_cast<float>(free_spots);
     float pillbug_bonus = 20.0F;
     for (int n : all_neighs(queen_loc)) {
         const u8 tile = board.get_tile_on_board(n);
@@ -73,9 +77,21 @@ namespace intsect {
             // A pillbug/mosquito next to the own queen is only a real asset when the queen
             // is actually in danger (few free spots left); otherwise it is just a piece.
             // This removes a +20 cliff from quiet-looking placements next to the queen.
-            if ((bug == Bug::PILLBUG || bug == Bug::MOSQUITO) && free_spots <= 2) {
+            if (bug == Bug::PILLBUG && free_spots <= 2) {
                 score += pillbug_bonus;
                 pillbug_bonus = 0.0F;
+            }
+            if (bug == Bug::MOSQUITO) {
+                // this is beneficial only if the friendly pillbug is also there
+                for (int n2 : all_neighs(n)) {
+                    const u8 tile2 = board.get_tile_on_board(n2);
+                    if (get_tile_bug(tile2) == Bug::PILLBUG &&
+                        get_tile_color(tile) == board.current_color) {
+                        score += pillbug_bonus;
+                        pillbug_bonus = 0.0F;
+                        break;
+                    }
+                }
             }
         } else {
             score -= 3.0F;
@@ -197,6 +213,35 @@ namespace intsect {
     return penalty;
 }
 
+// Tempo/fillers: how many of the enemy queen's free (empty) neighbors are adjacent to at
+// least one of our non-pinned pieces — i.e. spots we could fill next move to continue
+// the surround. Cheap: at most 6 free spots x 6 neighbors = 36 tile lookups per queen.
+[[nodiscard]] float queen_fillers(const Board& board, Color us, int enemy_queen_loc) {
+    if (enemy_queen_loc < 0)
+        return 0.0F;
+    int fillers = 0;
+    for (int spot : all_neighs(enemy_queen_loc)) {
+        if (board.get_tile_on_board(spot) != EMPTY_TILE)
+            continue;
+        // Can any of our pieces reach this spot? Approximate: any adjacent non-pinned
+        // friendly piece at ground level (height 1) can potentially move there.
+        for (int n : all_neighs(spot)) {
+            const u8 t = board.get_tile_on_board(n);
+            if (t == EMPTY_TILE)
+                continue;
+            if (get_tile_color(t) != us)
+                continue;
+            if (board.ispinned.get(n))
+                continue;
+            if (get_tile_height(t) > 1u)
+                continue; // on top of hive, can't slide to ground spot
+            ++fillers;
+            break;
+        }
+    }
+    return static_cast<float>(fillers);
+}
+
 Value evaluate_board(Board& board, usize search_depth) {
     if (board.gameover) {
         if (board.victor == board.current_color) {
@@ -226,6 +271,17 @@ Value evaluate_board(Board& board, usize search_depth) {
 
     score += pieces_in_hand_penalty(board, Color::White);
     score -= pieces_in_hand_penalty(board, Color::Black);
+
+    // Queen tempo / fillers (Idea 4 from QUIESCENCE_SEARCH_REPORT.md):
+    // how many of the enemy queen's free spots can we fill next move. Very low weight —
+    // the approximation (any adjacent non-pinned piece) overestimates real mobility.
+    const float ply = static_cast<float>(board.ply);
+    const float tempo_ramp = std::clamp((ply - 40.0F) / 20.0F, 0.0F, 1.0F);
+    if (tempo_ramp > 0.0F) {
+        const float fillers_w = queen_fillers(board, Color::White, board.queen_pos_black);
+        const float fillers_b = queen_fillers(board, Color::Black, board.queen_pos_white);
+        score += 0.5F * tempo_ramp * (fillers_w - fillers_b);
+    }
 
     if (board.current_color == Color::Black) {
         score *= -1.0F;

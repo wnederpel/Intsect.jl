@@ -42,7 +42,7 @@ sample (51,539 positions with real outcomes) of `intsect-cpp/intsect-data/positi
   Measured per-category gains for the mover (Julia units → Value units):
   - beetle covering the **enemy queen**: +11…+32 → **+1100…+3200** (verified directly)
   - **placements adjacent to own queen** (+20 pillbug/mosquito cliff): p99 +20.4 → **+2000**
-  - pinning a valuable enemy piece (ant/mosquito/queen/beetle): p99 +16.4 → **+1600**
+  - pinning a valuable enemy piece (ant/mosquito/queen/beetle): p99 +16.4 → **+1600*
   - unblocking a surrounded queen: up to +25 → **+2500**
   - overall max single-move swing: 44.6–58.9 → **~+4500…+5900**
 - **TT / alpha-beta / killers in qsearch: yes.** Make qsearch an ordinary negamax over only

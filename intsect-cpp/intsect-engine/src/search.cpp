@@ -114,6 +114,7 @@ struct MinimaxSharedData {
 struct MinimaxData {
     int depth_to_go;
     usize search_depth;
+    usize q_search_depth;
     // not truly pv, but the first node that was tried from it's parent
     bool is_pv;
     Value alpha = MIN_SCORE;
@@ -184,7 +185,7 @@ std::string principal_variation_from_tt(Board board, TranspositionTable& TT, boo
     }
     // The value here should be equal to the final score
     SPDLOG_INFO("Board value at PV end = {}",
-                evaluate_board(board, 0) - 2 * (moves_done % 2 == 1) * evaluate_board(board, 0));
+                (1 - 2 * (moves_done % 2 == 1)) * evaluate_board(board, 0));
     if (final_iteration) {
         print_board_visual(board);
     }
@@ -196,8 +197,23 @@ std::string principal_variation_from_tt(Board board, TranspositionTable& TT, boo
 }
 
 MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_data) {
-    if (d.depth_to_go <= 0 || board.gameover) {
-        return MinimaxOutput{Action(), evaluate_board(board, d.search_depth)};
+    if (d.q_search_depth >=
+            MAX_Q_SEARCH_DEPTH + (d.search_depth - 2 > 0 ? 1 + (d.search_depth - 2) / 4 : 0) ||
+        board.gameover) {
+        return MinimaxOutput{Action(), evaluate_board(board, d.search_depth + d.q_search_depth)};
+    }
+    i16 score_this_lvl = MIN_SCORE;
+    if (d.depth_to_go <= 0) {
+        Value best_value = evaluate_board(board, d.search_depth + d.q_search_depth);
+        if (best_value >= d.beta) {
+            return MinimaxOutput{Action(), best_value};
+        }
+        // Stand-pat is the floor at qsearch leaves: even if every noisy move scores
+        // worse, the side to move can always achieve at least the static eval.
+        score_this_lvl = best_value;
+        if (best_value > d.alpha) {
+            d.alpha = best_value;
+        }
     }
 
     u64 curr_hash = board.full_hash();
@@ -249,9 +265,7 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         }
     }
 
-    i16 score_this_lvl = MIN_SCORE;
     Action best_action_this_lvl = Action();
-    auto& buffer = shared_data.action_buffers[d.search_depth];
 
     if (!shared_data.times_up && times_up(shared_data.deadline)) {
         shared_data.times_up = true;
@@ -263,7 +277,9 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
 
     i16 starting_alpha = d.alpha;
 
-    get_valid_actions_into(board, buffer);
+    // TODO: We only need to generate this if the TT and killer moves yield nothing.
+    auto& buffer = shared_data.action_buffers[d.search_depth + d.q_search_depth];
+    get_valid_actions_into(board, buffer, /*only_noisy=*/d.depth_to_go == 0);
     const usize action_count = board.action_index;
 
     bool has_legal_TTaction = false;
@@ -314,9 +330,13 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         MinimaxData new_data = d;
         new_data.alpha = -1 * d.beta;
         new_data.beta = -1 * d.alpha;
-        new_data.depth_to_go -= 1;
+        if (new_data.depth_to_go == 0) {
+            new_data.q_search_depth += 1;
+        } else {
+            new_data.depth_to_go -= 1;
+            new_data.search_depth += 1;
+        }
         new_data.is_pv = d.is_pv && first_searched_action;
-        new_data.search_depth += 1;
         // multiply minimax return and switch alpha/beta around because minimax computes score
         // for the current player (and the current player just switched bc of do action)
         i16 new_score = -1 * minimax(board, new_data, shared_data).best_score;
@@ -390,7 +410,8 @@ Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable&
 
     MinimaxSharedData shared_data = MinimaxSharedData{
         .deadline = deadline,
-        .action_buffers = std::vector<std::array<Action, VALID_BUFFER_SIZE>>(MAX_SEARCH_DEPTH),
+        .action_buffers = std::vector<std::array<Action, VALID_BUFFER_SIZE>>(MAX_SEARCH_DEPTH +
+                                                                             MAX_Q_SEARCH_DEPTH),
         .TT = TT,
         .killers = {},
         .root_second_best = Action(),
@@ -421,6 +442,7 @@ Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable&
 
             MinimaxData data = MinimaxData{.depth_to_go = actual_depth,
                                            .search_depth = 0u,
+                                           .q_search_depth = 0u,
                                            .is_pv = true,
                                            .alpha = alpha,
                                            .beta = beta};
@@ -435,7 +457,7 @@ Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable&
                          output.best_score);
             if (output.best_score <= data.alpha) {
                 // Fail low, all moves score at most alpha, an upper bound, we need to find the real
-                // value so we need to search the position again with a new bound
+                // value so we need to search the position a     with a new bound
                 beta = Value(std::min(alpha + delta, int(beta)));
                 alpha = Value(std::max(output.best_score - int(delta), int(MIN_SCORE)));
                 SPDLOG_TRACE("aspiration fail low, re-search with [{}, {}]", alpha, beta);

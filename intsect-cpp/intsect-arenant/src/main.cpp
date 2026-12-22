@@ -19,7 +19,7 @@ void print_usage() {
               << "  --engines-file PATH    Engines YAML file (default: ./engines/engines.yaml)\n"
               << "  --positions-file PATH  Starting positions (default: ./starting_positions.txt)\n"
               << "  --results-path PATH    Append results to this file (default: none)\n"
-              << "  --time-limit SECONDS   Thinking time per move (default: 0.05)\n"
+              << "  --time-limit SECONDS   Thinking time per move (default: 0.025)\n"
               << "  --max-positions N      Play at most N positions (default: 300)\n"
               << "  --reps N               Games per color assignment per position (default: 2)\n"
               << "  --max-games N          Stop after N games attempted (default: 0 = no cap)\n"
