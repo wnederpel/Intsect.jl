@@ -1,6 +1,11 @@
 # Parallel Arenant — Implementation Plan
 
-Status: proposal (no code changed yet). Companion to
+Status: **implemented (v1, option A)** on branch `vibe/parallel-arena-4-threads` —
+`--jobs N` / `-j N` (default 4, owner request; 1 = the previous sequential behavior,
+bit-for-bit), worker pool inside `faceoff`, per-game engine process pairs, per-game
+log buffers printed on completion under an IO mutex, results merged in task order,
+exact `--max-games` via atomic reservation, unit tests in
+`intsect-tests/unit/arenant_test.cpp`. See section 8 for measured notes. Companion to
 [PARALLEL_SEARCH_DESIGN.md](PARALLEL_SEARCH_DESIGN.md) (that one parallelizes the search inside
 one engine process; this one parallelizes the arenant across games/processes).
 
@@ -207,3 +212,26 @@ when engines are run with `threads T` (see PARALLEL_SEARCH_DESIGN.md), set
 - **Windows CI** → `CreateProcess` per game is fine; `Process::shutdown` already handles kill.
   Watch for handle leaks across hundreds of games (each game opens/closes 2 processes — verify
   `~Process` closes everything; it does today for the spawn-owning path).
+
+## 8. Implementation notes (v1, measured 2026-12 on the dev laptop, 10C/12T)
+
+- **Deviation from §3.1**: default `jobs = 4` (owner request) instead of 1. The CI workflow
+  does not pass `--jobs`, so the report-only CI arenant job now runs 4 parallel games.
+- **Bug fix along the way**: the sequential `planned_games` display denominator was
+  `n × reps` while the loop plays 2 games per rep (both colors); fixed to `n × reps × 2` so
+  `--jobs 1` and `--jobs N` report the same totals.
+- **Verified**: `ctest --preset debug` 93/93 (perft diffs skipped locally); jobs 1 vs 4 play
+  the same number of games with the same RESULTS structure; `--max-games 3` with 4 workers
+  over 8 planned tasks attempts exactly 3; failure injection (nonexistent engine binary)
+  counts one error per affected game, other games complete, exit code 0.
+- **Scaling** (release-built engines, 20 games = 5 positions × 2 reps, 0.02 s/move, mean of
+  2 runs): jobs 1/2/4/8 → 16.1 / 11.6 / 7.6 / 7.0 s wall. Sublinear beyond 4 jobs; at
+  0.02 s/move ~0.33 s/game (~40% of per-game wall) is spawn + 512 MB TT clear on `newgame`,
+  which is the case §7 flags for v2 (option B, persistent per-worker engine pairs).
+- **Engine time control (found while measuring)**: debug and `fast` (RelWithDebInfo) engine
+  builds compile in TRACE-level logging; after every move the engine scans the full 512 MB TT
+  for the fullness log line — a constant ~43 ms overshoot per move at every limit
+  (0.01–0.5 s), so at 0.01–0.02 s limits each move really takes 53–62 ms. Release builds
+  (`SPDLOG_ACTIVE_LEVEL=OFF`) measured exact (0.000 s overshoot). Arenant matches should
+  always use release-built engines; noted in `intsect-cpp/README.md` and the `engine-perf`
+  skill. `newgame` pays ~37 ms (TT clear) in all builds.
