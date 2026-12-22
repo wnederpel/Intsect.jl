@@ -18,7 +18,7 @@
 namespace intsect::arenant {
 
 class Process {
-public:
+  public:
     Process() = default;
     Process(const Process&) = delete;
     Process& operator=(const Process&) = delete;
@@ -44,9 +44,11 @@ public:
     // if it is still running. Safe to call on an already-exited child.
     void shutdown(double timeout_s);
 
-    [[nodiscard]] bool is_running() const { return running_; }
+    [[nodiscard]] bool is_running() const {
+        return running_;
+    }
 
-private:
+  private:
     void reader_loop();
     void close_child_pipes();
     void kill();
@@ -54,12 +56,12 @@ private:
 
     // Platform-specific state, defined in process.cpp.
 #ifdef _WIN32
-    void* proc_handle_ = nullptr;   // HANDLE
-    void* stdin_write_ = nullptr;   // HANDLE
-    void* stdout_read_ = nullptr;  // HANDLE
+    void* proc_handle_ = nullptr; // HANDLE
+    void* stdin_write_ = nullptr; // HANDLE
+    void* stdout_read_ = nullptr; // HANDLE
 #else
     int pid_ = -1;
-    int stdin_write_ = -1;  // parent writes here
+    int stdin_write_ = -1; // parent writes here
     int stdout_read_ = -1; // parent reads here
 #endif
 
