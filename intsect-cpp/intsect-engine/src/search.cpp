@@ -472,7 +472,7 @@ Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable&
                          output.best_score);
             if (output.best_score <= data.alpha) {
                 // Fail low, all moves score at most alpha, an upper bound, we need to find the real
-                // value so we need to search the position a     with a new bound
+                // value so we need to search the position again with a new bound
                 beta = Value(std::min(alpha + delta, int(beta)));
                 alpha = Value(std::max(output.best_score - int(delta), int(MIN_SCORE)));
                 SPDLOG_TRACE("aspiration fail low, re-search with [{}, {}]", alpha, beta);

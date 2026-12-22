@@ -14,5 +14,6 @@ using i8 = std::int8_t;
 using usize = std::size_t;
 
 using Value = i16;
+using Tile = u8;
 
 } // namespace intsect

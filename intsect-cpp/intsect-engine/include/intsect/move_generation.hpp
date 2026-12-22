@@ -1,6 +1,7 @@
 #pragma once
 
 #include "board.hpp"
+#include "tile.hpp"
 
 #include <array>
 #include <bit>
@@ -496,96 +497,8 @@ inline void bugmoves(Board& board, int loc, int bug, u8 height, const HexSet& is
     return count;
 }
 
-// True when moving from_loc -> goal_loc leaves an enemy ant, queen, mosquito or beetle
-// pinned (an articulation point of the hive graph after the move, and not pinned before).
-[[nodiscard]] inline bool move_pins_enemy_piece(Board& board, const HexSet& ispinned, int from_loc,
-                                                int goal_loc, Color current_color) {
-    // A climb keeps the set of occupied tiles unchanged, so it cannot create a new pin.
-    if (board.get_tile_on_board(goal_loc) != EMPTY_TILE)
-        return false;
-
-    int start_loc = MID;
-    if (board.queen_pos_white >= 0)
-        start_loc = board.queen_pos_white;
-    else if (board.queen_pos_black >= 0)
-        start_loc = board.queen_pos_black;
-    else
-        return false;
-
-    HexSet& visited = board.workspaces.ispinned_visited;
-    visited.clear();
-    std::array<int, GRID_SIZE>& depth_dict = board.workspaces.depth_dict;
-    std::array<int, GRID_SIZE>& low_dict = board.workspaces.low_dict;
-    std::array<int, GRID_SIZE>& parent_dict = board.workspaces.parent_dict;
-    parent_dict.fill(INVALID_LOC);
-
-    HexSet pinned_after{};
-    const Color enemy = other_color(current_color);
-
-    struct Rec {
-        static void run(const Board& b, int from_loc, int goal_loc, HexSet& vis,
-                        std::array<int, GRID_SIZE>& depth, std::array<int, GRID_SIZE>& low,
-                        std::array<int, GRID_SIZE>& parent, HexSet& pinned, int loc, int d) {
-            const auto occupied = [&](int n) noexcept {
-                if (n == from_loc)
-                    return false;
-                if (n == goal_loc)
-                    return true;
-                return b.get_tile_on_board(n) != EMPTY_TILE;
-            };
-
-            vis.set(loc);
-            depth[static_cast<usize>(loc)] = d;
-            low[static_cast<usize>(loc)] = d;
-
-            int child_count = 0;
-            bool is_articulation = false;
-            const auto neighbors = all_neighs(loc);
-            for (int nloc : neighbors) {
-                if (!occupied(nloc))
-                    continue;
-
-                if (!vis.get(nloc)) {
-                    parent[static_cast<usize>(nloc)] = loc;
-                    run(b, from_loc, goal_loc, vis, depth, low, parent, pinned, nloc, d + 1);
-                    ++child_count;
-                    if (low[static_cast<usize>(nloc)] >= depth[static_cast<usize>(loc)])
-                        is_articulation = true;
-                    low[static_cast<usize>(loc)] =
-                        std::min(low[static_cast<usize>(loc)], low[static_cast<usize>(nloc)]);
-                } else if (nloc != parent[static_cast<usize>(loc)]) {
-                    low[static_cast<usize>(loc)] =
-                        std::min(low[static_cast<usize>(loc)], depth[static_cast<usize>(nloc)]);
-                }
-            }
-
-            if ((parent[static_cast<usize>(loc)] != INVALID_LOC && is_articulation) ||
-                (parent[static_cast<usize>(loc)] == INVALID_LOC && child_count > 1)) {
-                pinned.set(loc);
-            }
-        }
-    };
-
-    Rec::run(board, from_loc, goal_loc, visited, depth_dict, low_dict, parent_dict, pinned_after,
-             start_loc, 0);
-
-    bool pins_enemy_piece = false;
-    pinned_after.for_each_bit_set([&](int pinned_loc) {
-        if (pins_enemy_piece || pinned_loc == goal_loc || ispinned.get(pinned_loc))
-            return;
-        const u8 tile = board.get_tile_on_board(pinned_loc);
-        if (get_tile_color(tile) != enemy)
-            return;
-        const Bug bug = get_tile_bug(tile);
-        if (bug == Bug::ANT || bug == Bug::QUEEN || bug == Bug::MOSQUITO || bug == Bug::BEETLE)
-            pins_enemy_piece = true;
-    });
-    return pins_enemy_piece;
-}
-
 // Quiescence filter: a move is "noisy" (worth searching at a qsearch leaf) when it
-//   - climbs onto the enemy queen's stack (located via queen_pos_*, so also when
-//     she is covered and not the top tile),
+//   - climbs onto the enemy queen when it was not yet covered
 //   - newly adds a 5th+ tile around the enemy queen (a ground-level shuffle between
 //     two queen-adjacent spots changes nothing; a descent off a stack does add a
 //     tile, because the origin stack remains occupied),
@@ -611,13 +524,11 @@ inline void bugmoves(Board& board, int loc, int bug, u8 height, const HexSet& is
     const int enemy_queen_loc =
         (current_color == Color::White) ? board.queen_pos_black : board.queen_pos_white;
 
-    // Climb onto the enemy queen's stack. Compare locations, not top tiles: she is
-    // still on that loc when another piece covers her.
-    if (goal_loc == enemy_queen_loc)
-        return true;
+    // Climb onto the enemy queen's stack. Compare locations and top tiles: only give the bonus if
+    // this is the first cover of the queen
     if (goal_tile != EMPTY_TILE && get_tile_bug(goal_tile) == Bug::QUEEN &&
         get_tile_color(goal_tile) == enemy)
-        return true; // fallback in case queen_pos is ever stale
+        return true;
 
     if (goal_tile == EMPTY_TILE) {
         if (enemy_queen_loc >= 0) {
@@ -640,63 +551,67 @@ inline void bugmoves(Board& board, int loc, int bug, u8 height, const HexSet& is
                 return true;
         }
 
-        // Cheap pin proxy (17x faster than the full articulation-point DFS, 98%
-        // recall): the mover lands at ground level on a spot with exactly one
-        // occupied neighbor that is an enemy ant/queen/mosquito/beetle. The origin
-        // counts as an occupied neighbor of the goal unless the mover leaves it
-        // empty (height 1). Climbs onto stacks never pin (the stack below keeps the
-        // hive connected), which is why this requires an empty goal.
+        // Own queen escaping a semi-surround. The mover is the top tile at the origin,
+        // so a covered queen correctly does not trigger this.
+        if (get_tile_bug(from_tile) == Bug::QUEEN && get_tile_color(from_tile) == current_color &&
+            count_occupied_neighs(board, from_loc) >= 5 &&
+            count_occupied_neighs(board, goal_loc) <= 3)
+            return true;
+
+        // Cheap pin proxy: Check if we are now next to a single important enemy piece which we were
+        // not before.
+        // This takes up the remainder of the function so we can use early returns
+        if (from_height > 1)
+            return false; // we do not consider climbs here
+
         int goal_occ = 0;
-        int the_neigh = -1;
+        int the_goal_neigh = -1;
         for (int n : all_neighs(goal_loc)) {
-            if (n == from_loc && from_height == 1)
-                continue; // origin becomes empty after the move
+            if (n == from_loc)
+                return false; // only consider when a piece moves to different piece
             if (board.get_tile_on_board(n) != EMPTY_TILE) {
                 ++goal_occ;
-                the_neigh = n;
+                the_goal_neigh = n;
             }
         }
-        if (goal_occ == 1 && the_neigh >= 0) {
-            const u8 nt = board.get_tile_on_board(the_neigh);
-            if (get_tile_color(nt) == enemy) {
-                const Bug nb = get_tile_bug(nt);
-                if (nb == Bug::ANT || nb == Bug::QUEEN || nb == Bug::MOSQUITO ||
-                    nb == Bug::BEETLE) {
-                    // Newly created pin only: at height 1 the origin may already hold
-                    // the same single-enemy-AQMB configuration, in which case the move
-                    // just relocates an existing pin. At height >= 2 the mover sat on
-                    // top of a stack and cannot have been pinning anything.
-                    if (from_height == 1) {
-                        int from_occ = 0;
-                        int from_neigh = -1;
-                        for (int n : all_neighs(from_loc)) {
-                            if (board.get_tile_on_board(n) != EMPTY_TILE) {
-                                ++from_occ;
-                                from_neigh = n;
-                            }
-                        }
-                        if (from_occ == 1 && from_neigh >= 0) {
-                            const u8 ft = board.get_tile_on_board(from_neigh);
-                            if (get_tile_color(ft) == enemy) {
-                                const Bug fb = get_tile_bug(ft);
-                                if (fb == Bug::ANT || fb == Bug::QUEEN || fb == Bug::MOSQUITO ||
-                                    fb == Bug::BEETLE)
-                                    return false; // already pinning from the origin spot
-                            }
-                        }
-                    }
-                    return true;
-                }
+        if (goal_occ != 1)
+            return false;
+
+        const Tile goal_neigh = board.get_tile_on_board(the_goal_neigh);
+        if (get_tile_color(goal_neigh) != enemy)
+            return false;
+
+        // so we are pinning an enemy piece, is it important?
+        const Bug goal_bug = get_tile_bug(goal_neigh);
+        if (goal_bug != Bug::ANT && goal_bug != Bug::QUEEN && goal_bug != Bug::MOSQUITO &&
+            goal_bug != Bug::BEETLE)
+            return false;
+
+        // so we are pinning an important piece, are we leaving an important piece open where we
+        // came from?
+        int from_occ = 0;
+        int the_from_neigh = -1;
+        for (int n : all_neighs(from_loc)) {
+            if (board.get_tile_on_board(n) != EMPTY_TILE) {
+                ++from_occ;
+                the_from_neigh = n;
             }
+        }
+        if (from_occ != 1)
+            return true;
+
+        const Tile from_neigh = board.get_tile_on_board(the_from_neigh);
+        if (get_tile_color(from_neigh) != enemy)
+            return true;
+
+        // so we left a single enemy piece open, is it any good?
+        const Bug from_bug = get_tile_bug(from_neigh);
+        if (from_bug != Bug::ANT && from_bug != Bug::QUEEN && from_bug != Bug::MOSQUITO &&
+            from_bug != Bug::BEETLE) {
+            // Newly created pin only of a (probably) important piece!
+            return true;
         }
     }
-
-    // Own queen escaping a semi-surround. The mover is the top tile at the origin,
-    // so a covered queen correctly does not trigger this.
-    if (get_tile_bug(from_tile) == Bug::QUEEN && get_tile_color(from_tile) == current_color &&
-        count_occupied_neighs(board, from_loc) >= 5 && count_occupied_neighs(board, goal_loc) <= 3)
-        return true;
-
     return false;
 }
 
