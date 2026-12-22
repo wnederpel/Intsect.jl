@@ -189,6 +189,8 @@ std::optional<std::string> find_latest_engine(const std::string& engines_dir) {
     for (const auto& entry : std::filesystem::directory_iterator(engines_dir, ec)) {
         if (!entry.is_regular_file())
             continue;
+        if (to_lower(entry.path().filename().string()).find("test") != std::string::npos)
+            continue;
         const std::string filename = entry.path().filename().string();
         if (!starts_with(filename, std::string(prefix)))
             continue;
@@ -293,9 +295,9 @@ std::vector<std::string> read_positions(const std::string& filepath) {
     return positions;
 }
 
-std::string format_results_block(const Results& results, size_t positions_played, size_t total_games,
-                                 size_t total_positions, const std::string& engine1_name,
-                                 const std::string& engine2_name,
+std::string format_results_block(const Results& results, size_t positions_played,
+                                 size_t total_games, size_t total_positions,
+                                 const std::string& engine1_name, const std::string& engine2_name,
                                  const std::vector<std::string>& errors_log) {
     std::ostringstream io;
     const std::string bar(70, '=');
@@ -768,8 +770,8 @@ Results faceoff(const EngineSpec& engine1, const EngineSpec& engine2, const Aren
     // lowers the cap.
     const size_t planned_games = n * static_cast<size_t>(options.reps) * 2;
     const size_t total_games = options.max_games > 0
-                                    ? std::min(planned_games, static_cast<size_t>(options.max_games))
-                                    : planned_games;
+                                   ? std::min(planned_games, static_cast<size_t>(options.max_games))
+                                   : planned_games;
     const size_t total_positions = n;
     // Games attempted so far (successful + errored); the --max-games cap applies to these.
     auto games_attempted = [&results]() { return results.total_games + results.errors; };
@@ -832,13 +834,14 @@ Results faceoff(const EngineSpec& engine1, const EngineSpec& engine2, const Aren
             break;
 
         if (pos_idx > 5 && pos_idx % 10 == 0)
-            std::cout << format_results_block(results, positions_played, total_games, total_positions,
-                                              engine1.name, engine2.name, errors_log);
+            std::cout << format_results_block(results, positions_played, total_games,
+                                              total_positions, engine1.name, engine2.name,
+                                              errors_log);
     }
 
-    const std::string block = format_results_block(results, positions_played, total_games,
-                                                   total_positions, engine1.name, engine2.name,
-                                                   errors_log);
+    const std::string block =
+        format_results_block(results, positions_played, total_games, total_positions, engine1.name,
+                             engine2.name, errors_log);
     std::cout << block;
 
     if (!options.results_path.empty()) {
