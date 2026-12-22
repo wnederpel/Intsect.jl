@@ -197,8 +197,14 @@ std::string principal_variation_from_tt(Board board, TranspositionTable& TT, boo
 }
 
 MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_data) {
+
+    // Qsearch cap grows with search depth: starts at MAX_Q_SEARCH_DEPTH, +1 every 6
+    // plies past depth 2 (cap 2 at depth 8, 3 at 14, 4 at 20, ...).
+    // NOTE: cast to int before subtracting — search_depth is usize (unsigned), so
+    // search_depth - 2 at search_depth < 2 would underflow to a huge value.
     if (d.q_search_depth >=
-            MAX_Q_SEARCH_DEPTH + (d.search_depth - 2 > 0 ? 1 + (d.search_depth - 2) / 4 : 0) ||
+            usize(int(MAX_Q_SEARCH_DEPTH) +
+                  (int(d.search_depth) - 2 > 0 ? (int(d.search_depth) - 2) / 6 : 0)) ||
         board.gameover) {
         return MinimaxOutput{Action(), evaluate_board(board, d.search_depth + d.q_search_depth)};
     }
