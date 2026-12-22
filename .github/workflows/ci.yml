@@ -19,13 +19,13 @@ jobs:
   build-and-test:
 
     runs-on: ${{ matrix.os }}
-    strategy:
+    strategy: 
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
 
-      - name: Checkout code
+      - name: Checkout code 
         uses: actions/checkout@v4
         with:
           lfs: true
@@ -94,21 +94,21 @@ jobs:
           Start-Process -FilePath $installer -ArgumentList @('/S', '/D=C:\llvm22') -Wait
           & C:\llvm22\bin\clang++ --version
 
-      - name: Configure engine + arenant (fast, no tests)
+      - name: Configure engine + arenant (release build)
         working-directory: intsect-cpp
         shell: pwsh
         run: |
           $env:Path = "C:\llvm22\bin;" + $env:Path
-          cmake --preset fast
+          cmake --preset release
 
       - name: Build engine + arenant
         working-directory: intsect-cpp
-        run: cmake --build --preset fast
+        run: cmake --build --preset release
 
       - name: Write CI engines file (fresh build vs latest stored version)
         shell: pwsh
         run: |
-          $exe = Join-Path $env:GITHUB_WORKSPACE 'intsect-cpp\build\fast\intsect-cli\intsect-cli.exe'
+          $exe = Join-Path $env:GITHUB_WORKSPACE 'intsect-cpp\build\release\intsect-cli\intsect-cli.exe'
           $lines = @('intsect:', "  - '$exe'", 'existing_engines:', '  - latest')
           Set-Content -Path 'engines/ci-engines.yaml' -Value $lines
           Write-Host "CI engines file:"
@@ -117,7 +117,7 @@ jobs:
       - name: Run arenant (fresh build vs latest released engine)
         timeout-minutes: 360
         run: |
-          .\intsect-cpp\build\fast\intsect-arenant\intsect-arenant.exe `
+          .\intsect-cpp\build\release\intsect-arenant\intsect-arenant.exe `
             --engines-file engines/ci-engines.yaml `
             --positions-file starting_positions.txt `
             --results-path arenant_results.txt `
