@@ -3,9 +3,11 @@
 Status: **installed** in the repo at `.vibe/agents/perf-analyst.toml` +
 `.vibe/prompts/perf-analyst.md` (project-local; the folder must be trusted for Vibe to load
 `.vibe/`). The model can spawn it by `config_name = "perf-analyst"`, e.g. *"spawn perf-analyst
-to measure whether the new move-ordering heuristic improves time-to-depth"*. This file keeps the
-design notes and the original draft rationale; the canonical prompt text lives in
-`.vibe/prompts/perf-analyst.md` — edit that file, not this one.
+to measure whether the new move-ordering heuristic improves time-to-depth"*. The full
+instructions now live in the **`engine-perf` project skill** (`.vibe/skills/engine-perf/SKILL.md`,
+available to any agent and via `/engine-perf`); the subagent prompt is just a short reference
+to that skill plus the test-engine naming rule. This file keeps the design notes and the
+original draft rationale.
 
 Naming note: the engine is Intsect (Hive), but the performance discipline is the one from chess
 programming (NPS, time-to-depth, SPRT, Texel/SPSA tuning, Lazy SMP, ...). "Chess performance
