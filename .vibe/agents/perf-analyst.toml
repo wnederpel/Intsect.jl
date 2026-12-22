@@ -1,0 +1,8 @@
+# perf-analyst: callable subagent for Intsect engine performance analysis.
+# Instructions live in .vibe/prompts/perf-analyst.md (system_prompt_id), kept as a
+# separate file because inline instructions are capped at 65,536 chars.
+# Design notes / rationale: intsect-cpp/intsect-docs/PERF_ANALYST_AGENT_DRAFT.md
+agent_type = "subagent"
+display_name = "Perf Analyst"
+description = "Measures and improves Intsect engine performance (C++ engine in intsect-cpp/): benchmarks (NPS, time-to-depth, perft, TT stats), correctness checks (ctest, perft diff, regression positions), eval tuning against intsect-data/positions/dataset.csv, and match testing via intsect-arenant (parallel --jobs when available) with SPRT/LOS statistics. Call it for any speed, search-depth, accuracy, or instrumentation investigation; it must report baseline-vs-candidate numbers and a verdict, never change code without ctest + perft + bench evidence."
+system_prompt_id = "perf-analyst"
