@@ -70,9 +70,7 @@ Flow per arena run:
 3. Ensure the bundle (ruling O4): always run the incremental build in one persistent WSL
    build directory (`wsl -e bash -c '...'`, source rsynced into the WSL filesystem e.g.
    `~/arena-build`, build dir separate from the Windows build) — Ninja no-ops in ~1 s when
-   nothing changed. At packaging time, copy the bundle into `bundles/<source-hash>/linux/`
-   (source hash = git commit + dirty flag) for version identity and instant old-version
-   re-runs. Package `intsect-cli`, `intsect-arenant`, a generated `engines.yaml`
+   nothing changed. There is no need to store the package for future re-runs until there is new evidence. Package `intsect-cli`, `intsect-arenant`, a generated `engines.yaml`
    (absolute worker-side paths), and `starting_positions.txt`.
 4. `scp` the bundle to each reachable worker (e.g. `~/arena/`).
 5. Launch on worker *i* of *n*:
@@ -167,7 +165,7 @@ Flow per arena run:
      console log as results arrive).
    - Use `subprocess` with the Windows built-in `ssh`/`scp` (`BatchMode=yes`,
      `ConnectTimeout=5`).
-3. **Bundle layout**: `bundles/<source-hash>/linux/` containing `intsect-cli`,
+3. **Bundle layout**: `<bundle path>/` containing `intsect-cli`,
    `intsect-arenant`, generated `engines.yaml` (absolute worker-side paths),
    `starting_positions.txt`.
 4. **Docs**: README section "Running a home cluster" (one-time worker setup, hosts.txt,
@@ -175,6 +173,7 @@ Flow per arena run:
    measured notes.
 5. Apply the engine-perf skill constraints to every match run: release builds only,
    test-engine naming, SPRT/LOS reporting, per-machine core budget.
+6. Present a complete but small .md file on how to setup a linux machine as a worker.
 
 ## 8. Testing & acceptance
 
