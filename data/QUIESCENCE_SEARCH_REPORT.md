@@ -1,4 +1,4 @@
-# Quiescence search — investigation report (C++ engine, `intsect-cpp/`)
+# Quiescence search — investigation report & implementation status
 
 > The C++ engine in `intsect-cpp/` is the authoritative, actively developed code; the Julia
 > code at the repo root is legacy reference (see root `AGENTS.md`). This report targets the
@@ -10,9 +10,44 @@
 Date: 2026-04. Data: 250 positions from `starting_positions.txt` (ply ~10) + 1,200-game
 sample (51,539 positions with real outcomes) of `intsect-cpp/intsect-data/positions/dataset.csv`.
 
-## Current state of `intsect-cpp` (baseline)
+## Current implementation status
 
-- **No quiescence search.** `minimax` in `intsect-engine/src/search.cpp:199`:
+The experiments and baseline below are historical. The live C++ engine now implements several of
+the ideas, but not the exact original proposal:
+
+| Idea | Status | Current implementation |
+|---|---|---|
+| 1. Noisy-move quiescence | **Mostly implemented** | Stand-pat, alpha/beta, recursive noisy moves, TT probes, and TT/killer ordering are present. Bottom-path depth-0 results are stored; deeper qsearch results are not. The cap is depth-dependent and starts at 1, not 8–12. |
+| 2. Deepen when eval is unstable | **Not implemented, intentionally** | No instability-based deepening exists, matching the original recommendation to skip it. |
+| 3. Smooth eval cliffs | **Implemented differently** | The pillbug bonus is danger-gated and the covered-queen penalty is capped at three free spots rather than smoothed quadratically. |
+| 4. Queen race / tempo | **Implemented** | Free-spot value has a ply ramp, and a late-game fillers difference is included. Fillers approximate mobility with adjacent non-pinned ground-level pieces. |
+| 5. Delta pruning | **Not implemented** | There are no category gain bounds or delta margins; the aspiration-window `delta` is unrelated. |
+| 6. Immediate-surround moves | **Mostly implemented** | The general noisy filters include last-spot surrounds, but there is no dedicated qsearch extension budget. |
+
+### Current TT storage rule
+
+At the bottom of `minimax`, `should_store_tt_result` stores normal search results and initial
+qsearch results (`q_search_depth == 0`) when they reach that store. Initial qsearch entries use TT
+depth 0 and can subsequently be probed for cutoffs and move ordering. Qsearch depth 1 and higher is
+not stored. Bottom-path depth-0 entries can contain `PASS` when no noisy move improves the result;
+those entries remain available for score reuse, TT move ordering ignores `PASS`, and PV extraction
+stops quietly instead of reporting an illegal action.
+
+Game-over and stand-pat beta-cutoff early returns bypass that bottom store and remain unstored by
+owner decision: they do not provide a useful TT move, and saving those static evaluations offers
+little computation benefit. Interrupted searches are also never stored.
+
+### Remaining gaps
+
+- Tests now cover the depth-0 TT round-trip and storage policy, but there are no direct qsearch
+  behavior tests or targeted evaluation-term tests; the noisy move-generation filters have
+  extensive tests.
+- `action_buffers` is sized using the constant `MAX_Q_SEARCH_DEPTH`, but its index includes a
+  qsearch cap that grows with `search_depth`. Audit this pairing before very deep searches.
+
+## Historical baseline at time of investigation
+
+- **The baseline had no quiescence search.** `minimax` in `intsect-engine/src/search.cpp:199`:
   `if (d.depth_to_go <= 0 || board.gameover) return evaluate_board(board, d.search_depth);`
   — leaves are raw static eval, horizon effect unhandled.
 - Eval (`intsect-engine/src/evaluate.cpp`) is the same shape as the Julia one: queen safety
@@ -34,7 +69,7 @@ sample (51,539 positions with real outcomes) of `intsect-cpp/intsect-data/positi
   average); sign flips (|eval|>100): **108/250 = 43 %** — horizon effect confirmed in the
   C++ engine itself. (Julia cross-check: mean 2.9 / p99 20.3 / max 44.6, sign flips 36 %.)
 
-## Findings per idea
+## Historical findings per idea
 
 ### Idea 1 — noisy-move quiescence: STRONGLY SUPPORTED (unchanged, units ×100)
 - The 43 % sign-flip rate and p99 swing of ~2000 mean stopping at a leaf is unreliable.
@@ -42,7 +77,7 @@ sample (51,539 positions with real outcomes) of `intsect-cpp/intsect-data/positi
   Measured per-category gains for the mover (Julia units → Value units):
   - beetle covering the **enemy queen**: +11…+32 → **+1100…+3200** (verified directly)
   - **placements adjacent to own queen** (+20 pillbug/mosquito cliff): p99 +20.4 → **+2000**
-  - pinning a valuable enemy piece (ant/mosquito/queen/beetle): p99 +16.4 → **+1600*
+  - pinning a valuable enemy piece (ant/mosquito/queen/beetle): p99 +16.4 → **+1600**
   - unblocking a surrounded queen: up to +25 → **+2500**
   - overall max single-move swing: 44.6–58.9 → **~+4500…+5900**
 - **TT / alpha-beta / killers in qsearch: yes.** Make qsearch an ordinary negamax over only
@@ -77,7 +112,7 @@ sample (51,539 positions with real outcomes) of `intsect-cpp/intsect-data/positi
   no eval cache in C++, so keep it cheap). Note: C++ has no `count_queen_spots` helper
   (that was Julia-only) — compute free spots from `all_neighs(queen_pos)` directly.
 
-## My added ideas (for the C++ engine)
+## Historical added ideas (for the C++ engine)
 
 ### Idea 5 — delta pruning in qsearch, with C++-unit bounds
 Prune a noisy move when `stand_pat + gain_bound(category) + margin <= alpha`. Use the
@@ -89,12 +124,14 @@ global margin of ~6000 is safe; per-category bounds prune much more. (Aspiration
 ### Idea 6 — always search immediate-surround moves at qsearch leaves
 Frequency of positions where the side to move has an immediate winning surround:
 0.35 % at ply 10–19, 3.4 % at 20–29, 8.0 % at 30–39, **~10 % at ply 40–69**. At a
-`depth_to_go <= 0` leaf these are invisible today (the leaf just evaluates; note
+`depth_to_go <= 0` leaf these were invisible in the baseline (the leaf just evaluated; note
 `evaluate_board` does return `CHECK_MATE − search_depth` on gameover, but only if the search
-actually reaches the winning node). In qsearch, always generate moves that fill the enemy
+actually reaches the winning node). The original proposal was to always generate moves that fill the enemy
 queen's last free spot (cheap check: count empty neighbours of the enemy queen == 1).
 
-## Recommendations (ranked)
+## Original recommendations (ranked)
+
+These proposals are preserved for context; current implementation status is listed above.
 
 1. **Implement qsearch in `intsect-engine/src/search.cpp`** (Ideas 1+6): at the leaf branch
    (search.cpp:199) call a `qsearch(board, data, shared_data, qdepth_left)` that does

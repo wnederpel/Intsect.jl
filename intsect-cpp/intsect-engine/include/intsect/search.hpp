@@ -13,6 +13,11 @@ static_assert(KILLERS_PER_PLY > 0);
 // Qsearch depth cap. This is modified by some formula based on search depth in search.cpp
 inline constexpr std::size_t MAX_Q_SEARCH_DEPTH = 1;
 
+[[nodiscard]] inline constexpr bool should_store_tt_result(
+    int depth_to_go, std::size_t q_search_depth) noexcept {
+    return depth_to_go != 0 || q_search_depth == 0;
+}
+
 struct SearchConstants {
     // Constants that are relevant to the search but are static during the search
 };

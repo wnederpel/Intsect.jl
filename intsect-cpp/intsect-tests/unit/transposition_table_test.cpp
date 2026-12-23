@@ -1,3 +1,4 @@
+#include "intsect/search.hpp"
 #include "intsect/transposition_table.hpp"
 
 #include <doctest/doctest.h>
@@ -40,4 +41,34 @@ TEST_CASE("Transposition table probe returns writable entries and tracks occupan
     CHECK(table.occupied_entry_count() == 0);
     CHECK(table.fullness_permille() == 0);
     CHECK_FALSE(table.probe(hash).hit);
+}
+
+TEST_CASE("Transposition table stores and probes depth-0 entries") {
+    TranspositionTable table(0);
+    constexpr u64 hash = 0x1234000000000000;
+
+    ProbeResult miss = table.probe(hash);
+    REQUIRE_FALSE(miss.hit);
+    miss.entry.overwrite(TTData{
+        .action = Action::make_pass(),
+        .key = u16(hash >> 48),
+        .score = 42,
+        .depth = 0,
+        .generation = 0,
+        .bound = Bound::EXACT,
+        .pv = false,
+    });
+
+    ProbeResult hit = table.probe(hash);
+    CHECK(hit.hit);
+    CHECK(hit.data.depth == 0);
+    CHECK(hit.data.score == 42);
+    CHECK(table.occupied_entry_count() == 1);
+}
+
+TEST_CASE("TT storage policy includes normal and initial qsearch results only") {
+    CHECK(should_store_tt_result(4, 0));
+    CHECK(should_store_tt_result(0, 0));
+    CHECK_FALSE(should_store_tt_result(0, 1));
+    CHECK_FALSE(should_store_tt_result(0, 8));
 }
