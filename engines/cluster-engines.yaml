@@ -1,0 +1,19 @@
+# Master-side engines file for the distributed arena (arena-master.py).
+# Same YAML subset as the arenant's engines file, but entries describe what
+# should run on the Linux workers:
+#
+#   current        the working tree, built incrementally in WSL (release)
+#   ref:<git-ref>  any git ref (commit/branch; the repo has no tags) — the
+#                  engine is built from it once and cached in bundles/
+#   /abs/path      an external engine already installed on every worker at
+#                  that absolute path (passed through unchanged)
+#
+# Faceoffs mirror the arenant's run_arena: each intsect entry vs the next,
+# then the last intsect entry vs every existing engine (plus the runner-up
+# vs every existing engine when there is more than one intsect entry).
+intsect:
+  - current
+  # - ref:main
+  # - ref:9aab72b
+existing_engines: []
+  # - /opt/engines/MzingaEngine
