@@ -81,8 +81,8 @@ types.hpp, tile.hpp, hex_set.hpp — primitives: 16×16 wrapping hex grid, tiles
 action.hpp — Action{kind: MOVE|CLIMB|PLACEMENT|PASS, from, to, tile}, compact u32.
 board.hpp — Board: full game state, do_action/undo (history stack), zobrist hashes, pin computation (ispinned, with move_store/pinned_store caches), game-over check (queen surrounded on all 6 sides by any pieces, or 3-fold repetition → draw).
 move_generation.hpp — get_valid_actions[_into], per-bug movement, update_ispinned_general.
-evaluate.hpp/.cpp — evaluate_board(board, search_depth): queen safety (free spots, enemy/climber neighbors, covered-queen penalty, pillbug/mosquito bonus), top-of-hive, piece freedom, pieces-in-hand penalties; mate = CHECK_MATE − search_depth.
-search.hpp/.cpp — get_best_action / iterative_deepening / minimax: alpha-beta with TT (transposition_table.hpp, bounds + generation), killer table, TT-move + root second-best ordering, null-move pruning (R=3, non-PV depth≥3), aspiration windows. Leaf: depth_to_go <= 0 || gameover → evaluate_board (no quiescence search yet).
+evaluate.hpp/.cpp — evaluate_board(board, search_depth): queen safety (ply-ramped free spots, enemy/climber neighbors, capped covered-queen penalty, pillbug/mosquito bonuses), top-of-hive, piece freedom, pieces-in-hand penalties, late-game queen fillers; mate = CHECK_MATE − search_depth.
+search.hpp/.cpp — get_best_action / iterative_deepening / minimax: alpha-beta with TT (transposition_table.hpp, bounds + generation), killer table, TT-move + root second-best ordering, null-move pruning (R=3, non-PV depth≥3), aspiration windows, and noisy-move quiescence with stand-pat and a depth-dependent cap. TT stores normal results and bottom-path depth-0 qsearch results; qsearch depth≥1, game-over/stand-pat early returns, and interrupted results are not stored. Depth-0 `PASS` entries stop PV extraction quietly.
 game_string.hpp — UHP parse/serialize (parse_game_string, action_from_move_string, move_string_from_action).
 perft.hpp/.cpp, board_visualization.hpp, action_debug_string.hpp, misc.hpp, version.hpp.
 intsect-cli/ — UHP engine binary (intsect-cli.exe): info, newgame, go, etc.
@@ -97,5 +97,6 @@ positions from the dataset), Julia legacy code (src/, scripts/, test/).
 
 Conventions
 Match intsect-docs/CPP_DIALECT.md (C++23, header-heavy engine, usize/u8/i16 aliases, [[nodiscard]], designated initializers).
-Keep the engine allocation-free on the hot path: search uses preallocated action_buffers[search_depth] and Board move/pinned stores; evaluate_board takes non-const Board& because it updates pin caches.
+Keep the engine allocation-free on the hot path: search uses preallocated action_buffers[search_depth + q_search_depth] and Board move/pinned stores; evaluate_board takes non-const Board& because it updates pin caches.
+The qsearch cap grows with search_depth while action_buffers is sized using MAX_Q_SEARCH_DEPTH; audit this pairing before very deep searches.
 Run ctest --preset debug after engine changes (perft diffs are the safety net).

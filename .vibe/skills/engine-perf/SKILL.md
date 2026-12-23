@@ -71,8 +71,8 @@ Before changing anything, establish a baseline. Define a fixed benchmark protoco
   ply-relative mate scores in the TT (`mate_score_to_tt/from_tt`), TT probe/store consistency
   under hash collisions (16-bit key check), no cutoffs at root (`search_depth == 0`), legality
   of returned best move (the CLI's `INTSECT_VALIDATE_BESTMOVE` path).
-- Use `intsect-data/regressions/` positions as fixed search-output regression tests (same best
-  move / score at fixed depth).
+- Use `intsect-data/regressions/` positions for timed search smoke tests (legal moves and score
+  sanity); fixed-depth output regression tests are not currently available.
 - If a result looks wrong: `git bisect` between known-good commits, reproduce with
   `perft_diff`, `--full-debug` arenant logs, `action_debug_string`, `print_board_visual`.
 
@@ -85,7 +85,10 @@ Before changing anything, establish a baseline. Define a fixed benchmark protoco
    PARALLEL_SEARCH_DESIGN.md).
 3. **Pruning**: null-move (R=3, non-PV, depth≥3 — already present), consider LMR for late moves,
    futility pruning near leaves. Always re-measure; pruning can hurt in high-branching games.
-4. **Quiescence search** at leaves (currently leaf = static eval; noted as missing in AGENTS.md).
+4. **Quiescence search** (present): noisy moves + stand-pat with a depth-dependent cap. TT stores
+   normal and bottom-path depth-0 qsearch results; deeper qsearch and game-over/stand-pat early
+   returns remain unstored. Depth-0 `PASS` entries stop PV extraction quietly. Consider delta pruning
+   and targeted qsearch tests (see `data/QUIESCENCE_SEARCH_REPORT.md`).
 5. **Aspiration windows** (present) — re-tune spread/growth after ordering changes.
 6. **Time management**: soft vs hard limit, keep a margin for overhead; only completed iterations
    count (already the rule).

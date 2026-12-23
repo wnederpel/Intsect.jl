@@ -155,8 +155,11 @@ std::string principal_variation_from_tt(Board board, TranspositionTable& TT, boo
             break;
         }
 
-        get_valid_actions_into(board, legal_actions);
         const Action action = res.data.action;
+        if (action.kind == ActionKind::PASS) {
+            break;
+        }
+        get_valid_actions_into(board, legal_actions);
         bool is_legal = false;
         for (usize action_i = 0; action_i < board.action_index; ++action_i) {
             if (legal_actions[action_i] == action) {
@@ -393,9 +396,8 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
     } else {
         bound = Bound::EXACT;
     }
-    // Don't store results when in the q_search, they're incomplete because of limited move
-    // generation
-    if (d.depth_to_go != 0) {
+    // Deeper qsearch results are incomplete because of limited move generation.
+    if (should_store_tt_result(d.depth_to_go, d.q_search_depth)) {
         res.entry.overwrite_if_better(
             TTData{
                 .action = best_action_this_lvl,
