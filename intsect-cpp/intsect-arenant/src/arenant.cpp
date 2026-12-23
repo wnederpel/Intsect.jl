@@ -10,10 +10,12 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -92,6 +94,52 @@ std::ostream& out_stream(const GameOutput* io) {
 
 std::ostream& err_stream(const GameOutput* io) {
     return (io != nullptr && io->err != nullptr) ? *io->err : std::cerr;
+}
+
+// Human-readable output stream for the arena's own progress/report lines.
+// Text mode (the default) keeps everything on stdout, byte-identical to before
+// --format existed; jsonl mode moves it to stderr so stdout stays a clean
+// JSONL stream for the distributed arena master.
+std::ostream& human_out(const ArenaOptions& options) {
+    return options.format == OutputFormat::Jsonl ? std::cerr : std::cout;
+}
+
+// Emits one JSONL line for a completed game on stdout (jsonl mode only).
+// Callers serialize concurrent emitters (the parallel player holds io_mutex).
+void emit_jsonl_game(const ArenaOptions& options, const std::string& engine1_name,
+                     const std::string& engine2_name, size_t position_index, int rep,
+                     bool engine1_is_white, const MatchResult& result) {
+    if (options.format != OutputFormat::Jsonl)
+        return;
+    JsonlGameRecord rec;
+    rec.ts = iso8601_now_utc();
+    rec.engine1 = engine1_name;
+    rec.engine2 = engine2_name;
+    rec.position_index = position_index;
+    rec.rep = rep;
+    rec.engine1_is_white = engine1_is_white;
+    rec.ok = result.ok;
+    rec.plies = result.plies;
+    if (!result.ok) {
+        rec.victor = "none";
+        rec.error = result.error;
+    } else {
+        switch (result.victor) {
+            case Color::White:
+                rec.victor = "white";
+                break;
+            case Color::Black:
+                rec.victor = "black";
+                break;
+            case Color::Draw:
+                rec.victor = "draw";
+                break;
+            case Color::None:
+                rec.victor = "none";
+                break;
+        }
+    }
+    std::cout << format_jsonl_game(rec) << '\n' << std::flush;
 }
 
 // The errors-log label of a task, matching the sequential faceoff's messages.
@@ -208,7 +256,8 @@ std::optional<std::string> find_latest_engine(const std::string& engines_dir) {
 }
 
 std::optional<EngineSpec> parse_engine_entry(const std::string& entry_raw,
-                                             const std::string& engines_dir) {
+                                             const std::string& engines_dir,
+                                             std::ostream& diag) {
     const std::string entry = strip(entry_raw);
     if (entry.empty())
         return std::nullopt;
@@ -256,7 +305,7 @@ std::optional<EngineSpec> parse_engine_entry(const std::string& entry_raw,
 #else
         cmd = {exe_path};
 #endif
-        std::cout << "running " << exe_path << '\n';
+        diag << "running " << exe_path << '\n';
         const std::string name = "intsect-" + folder_path.filename().string();
         return EngineSpec{name, cmd, exe_path};
     }
@@ -269,10 +318,11 @@ std::optional<EngineSpec> parse_engine_entry(const std::string& entry_raw,
 }
 
 std::vector<EngineSpec> parse_engine_list(const std::vector<std::string>& entries,
-                                          const std::string& engines_dir) {
+                                          const std::string& engines_dir,
+                                          std::ostream& diag) {
     std::vector<EngineSpec> specs;
     for (const std::string& entry : entries) {
-        auto spec = parse_engine_entry(entry, engines_dir);
+        auto spec = parse_engine_entry(entry, engines_dir, diag);
         if (spec.has_value())
             specs.push_back(std::move(*spec));
     }
@@ -348,20 +398,125 @@ std::string format_seconds(double value) {
     return s;
 }
 
+// ---- Slice selection ----
+
+bool parse_slice_spec(const std::string& arg, int& slice_index, int& slice_count) {
+    const size_t slash = arg.find('/');
+    if (slash == std::string::npos || slash == 0 || slash + 1 >= arg.size())
+        return false;
+    if (arg.find('/', slash + 1) != std::string::npos)
+        return false;
+    int i = 0;
+    int n = 0;
+    const char* const begin = arg.data();
+    const auto [ptr_i, ec_i] = std::from_chars(begin, begin + slash, i);
+    const auto [ptr_n, ec_n] = std::from_chars(begin + slash + 1, begin + arg.size(), n);
+    if (ec_i != std::errc() || ptr_i != begin + slash || ec_n != std::errc() ||
+        ptr_n != begin + arg.size())
+        return false;
+    if (n < 1 || i < 0 || i >= n)
+        return false;
+    slice_index = i;
+    slice_count = n;
+    return true;
+}
+
+std::vector<size_t> select_slice_indices(size_t n_positions, int slice_index, int slice_count) {
+    std::vector<size_t> indices;
+    if (slice_count <= 1) {
+        indices.resize(n_positions);
+        for (size_t i = 0; i < n_positions; ++i)
+            indices[i] = i;
+        return indices;
+    }
+    for (size_t i = 0; i < n_positions; ++i) {
+        if (static_cast<int>(i % static_cast<size_t>(slice_count)) == slice_index)
+            indices.push_back(i);
+    }
+    return indices;
+}
+
+// ---- Per-game JSONL output ----
+
+std::string json_escape(const std::string& s) {
+    std::string out;
+    out.reserve(s.size() + 2);
+    for (const char c : s) {
+        switch (c) {
+            case '"':
+                out += "\\\"";
+                break;
+            case '\\':
+                out += "\\\\";
+                break;
+            case '\n':
+                out += "\\n";
+                break;
+            case '\r':
+                out += "\\r";
+                break;
+            case '\t':
+                out += "\\t";
+                break;
+            default:
+                if (static_cast<unsigned char>(c) < 0x20) {
+                    char buf[8];
+                    std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<int>(c));
+                    out += buf;
+                } else {
+                    out += c;
+                }
+        }
+    }
+    return out;
+}
+
+std::string format_jsonl_game(const JsonlGameRecord& rec) {
+    std::ostringstream io;
+    io << "{\"ts\":\"" << json_escape(rec.ts) << "\",\"engine1\":\"" << json_escape(rec.engine1)
+       << "\",\"engine2\":\"" << json_escape(rec.engine2)
+       << "\",\"position_index\":" << rec.position_index << ",\"rep\":" << rec.rep
+       << ",\"engine1_is_white\":" << (rec.engine1_is_white ? "true" : "false")
+       << ",\"ok\":" << (rec.ok ? "true" : "false") << ",\"victor\":\"" << rec.victor
+       << "\",\"plies\":" << rec.plies << ",\"error\":\"" << json_escape(rec.error) << "\"}";
+    return io.str();
+}
+
+std::string iso8601_now_utc() {
+    const std::time_t now = std::time(nullptr);
+    std::tm tm{};
+#ifdef _WIN32
+    gmtime_s(&tm, &now);
+#else
+    gmtime_r(&now, &tm);
+#endif
+    char buf[32];
+    std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", &tm);
+    return buf;
+}
+
 // ---- Parallel game scheduling ----
 
-std::vector<GameTask> build_game_tasks(size_t n_positions, int reps) {
+std::vector<GameTask> build_game_tasks_for(const std::vector<size_t>& position_indices,
+                                           int reps) {
     std::vector<GameTask> tasks;
     if (reps <= 0)
         return tasks;
-    tasks.reserve(n_positions * static_cast<size_t>(reps) * 2);
-    for (size_t i = 0; i < n_positions; ++i) {
+    tasks.reserve(position_indices.size() * static_cast<size_t>(reps) * 2);
+    for (const size_t position_index : position_indices) {
         for (int rep = 0; rep < reps; ++rep) {
-            tasks.push_back(GameTask{i, rep, true});
-            tasks.push_back(GameTask{i, rep, false});
+            tasks.push_back(GameTask{position_index, rep, true});
+            tasks.push_back(GameTask{position_index, rep, false});
         }
     }
     return tasks;
+}
+
+std::vector<GameTask> build_game_tasks(size_t n_positions, int reps) {
+    std::vector<size_t> indices(n_positions);
+    for (size_t i = 0; i < n_positions; ++i)
+        indices[i] = i;
+    return build_game_tasks_for(indices, reps);
 }
 
 void merge_game_slots(const std::vector<GameTask>& tasks,
@@ -520,6 +675,11 @@ MatchResult play_one_match(const EngineSpec& engine1, const EngineSpec& engine2,
                            double time_limit_s, const std::string& starting_position, bool debug,
                            Process* proc1_in, Process* proc2_in, const GameOutput* io) {
     out_stream(io) << "White: " << engine1.name << " vs Black: " << engine2.name << '\n';
+    int plies = 0; // moves successfully applied to the tracked board
+    auto finish = [&plies](MatchResult r) {
+        r.plies = plies;
+        return r;
+    };
     const EngineSpec* specs[2] = {&engine1, &engine2};
     Process owned1;
     Process owned2;
@@ -534,8 +694,9 @@ MatchResult play_one_match(const EngineSpec& engine1, const EngineSpec& engine2,
                         cmd_str += ' ';
                     cmd_str += specs[i]->cmd[k];
                 }
-                return {false, Color::None,
-                        "Engine " + specs[i]->name + " failed: could not spawn `" + cmd_str + "`"};
+                return finish({false, Color::None,
+                               "Engine " + specs[i]->name + " failed: could not spawn `" +
+                                   cmd_str + "`"});
             }
             procs[i] = &p;
         }
@@ -553,18 +714,18 @@ MatchResult play_one_match(const EngineSpec& engine1, const EngineSpec& engine2,
             out_stream(io) << "[DEBUG] Sending newgame to engine " << (i + 1) << ": " << game_state
                            << '\n';
         if (!procs[i]->write_line("newgame " + game_state))
-            return {false, Color::None,
-                    "Engine " + specs[i]->name + " failed: could not write newgame"};
+            return finish({false, Color::None,
+                           "Engine " + specs[i]->name + " failed: could not write newgame"});
         std::string err;
         const ReadOkStatus st =
             read_until_ok(*procs[i], specs[i]->name, 10.0, debug, "newgame", true, err, io);
         if (st == ReadOkStatus::Rejected)
-            return {false, Color::None,
-                    "Engine " + specs[i]->name +
-                        " failed: engine rejected a command during newgame: " + err};
+            return finish({false, Color::None,
+                           "Engine " + specs[i]->name +
+                               " failed: engine rejected a command during newgame: " + err});
         if (st == ReadOkStatus::Timeout)
-            return {false, Color::None,
-                    "Engine " + specs[i]->name + " failed: timed out during newgame"};
+            return finish({false, Color::None,
+                           "Engine " + specs[i]->name + " failed: timed out during newgame"});
     }
 
     std::vector<std::string> move_history;
@@ -585,8 +746,8 @@ MatchResult play_one_match(const EngineSpec& engine1, const EngineSpec& engine2,
         else
             bestmove_cmd = "bestmove time 00:00:0" + format_seconds(time_limit_s);
         if (!procs[cur]->write_line(bestmove_cmd))
-            return {false, Color::None,
-                    "Engine " + specs[cur]->name + " failed: could not write bestmove"};
+            return finish({false, Color::None,
+                           "Engine " + specs[cur]->name + " failed: could not write bestmove"});
         const double response_timeout_s = std::max(5.0, time_limit_s + 2.0);
         const std::string best_move =
             read_bestmove(*procs[cur], specs[cur]->name, response_timeout_s, debug, io);
@@ -601,11 +762,12 @@ MatchResult play_one_match(const EngineSpec& engine1, const EngineSpec& engine2,
         // Update the in-process boards with the move.
         const auto action = action_from_move_string(boards[0], best_move);
         if (!action.has_value())
-            return {false, Color::None,
-                    "Engine " + specs[cur]->name + " failed: cannot parse move `" + best_move +
-                        "`"};
+            return finish({false, Color::None,
+                           "Engine " + specs[cur]->name + " failed: cannot parse move `" +
+                               best_move + "`"});
         boards[0].do_action(*action);
         boards[1].do_action(*action);
+        ++plies;
 
         // Check for endgame on the tracked board.
         if (boards[0].gameover) {
@@ -618,7 +780,7 @@ MatchResult play_one_match(const EngineSpec& engine1, const EngineSpec& engine2,
             else
                 out_stream(io) << "Draw between " << engine1.name << " and " << engine2.name
                                << "\n\n";
-            return {true, boards[0].victor, ""};
+            return finish({true, boards[0].victor, ""});
         }
 
         game_state += ";" + best_move;
@@ -645,14 +807,14 @@ MatchResult play_one_match(const EngineSpec& engine1, const EngineSpec& engine2,
             }
         }
         if (!play_error.empty())
-            return {false, Color::None, play_error};
+            return finish({false, Color::None, play_error});
 
         cur = 1 - cur;
     }
 
     if (move_number >= max_moves)
         out_stream(io) << "=== Game aborted after " << max_moves << " moves (forced draw) ===\n";
-    return {true, Color::Draw, ""};
+    return finish({true, Color::Draw, ""});
 }
 
 namespace {
@@ -666,7 +828,9 @@ Results faceoff_parallel(const EngineSpec& engine1, const EngineSpec& engine2,
                          const ArenaOptions& options,
                          const std::vector<std::string>& positions) {
     const size_t n = std::min(static_cast<size_t>(options.max_positions), positions.size());
-    const std::vector<GameTask> tasks = build_game_tasks(n, options.reps);
+    const std::vector<size_t> selected =
+        select_slice_indices(n, options.slice_index, options.slice_count);
+    const std::vector<GameTask> tasks = build_game_tasks_for(selected, options.reps);
     const size_t total_games = options.max_games > 0
                                    ? std::min(tasks.size(), static_cast<size_t>(options.max_games))
                                    : tasks.size();
@@ -676,8 +840,8 @@ Results faceoff_parallel(const EngineSpec& engine1, const EngineSpec& engine2,
     std::atomic<size_t> completed{0};
     const size_t checkpoint_every = 20 * static_cast<size_t>(std::max(1, options.jobs));
 
-    std::cout << "Playing up to " << options.jobs << " games in parallel (--jobs "
-              << options.jobs << ")\n";
+    human_out(options) << "Playing up to " << options.jobs << " games in parallel (--jobs "
+                       << options.jobs << ")\n";
 
     auto player = [&](size_t t) {
         const GameTask& task = tasks[t];
@@ -702,11 +866,16 @@ Results faceoff_parallel(const EngineSpec& engine1, const EngineSpec& engine2,
         slots[t].result = std::move(result);
         slots[t].log = log.str();
         slots[t].done = true;
-        std::cout << "--- game: position " << (task.position_index + 1) << ", rep "
-                  << (task.rep + 1) << ", "
-                  << (task.engine1_is_white ? "game 1 (engine1 White)" : "game 2 (engine2 White)")
-                  << " ---\n";
-        std::cout << slots[t].log;
+        // The JSONL line goes to stdout (the machine-readable stream); the
+        // human-readable per-game log follows it on the human stream.
+        emit_jsonl_game(options, engine1.name, engine2.name, task.position_index, task.rep,
+                        task.engine1_is_white, slots[t].result);
+        human_out(options) << "--- game: position " << (task.position_index + 1) << ", rep "
+                           << (task.rep + 1) << ", "
+                           << (task.engine1_is_white ? "game 1 (engine1 White)"
+                                                     : "game 2 (engine2 White)")
+                           << " ---\n";
+        human_out(options) << slots[t].log;
         if (!slots[t].result.ok)
             std::cerr << "Warning: " << game_label(task) << ": " << slots[t].result.error << '\n';
         if (done_count % checkpoint_every == 0) {
@@ -714,8 +883,9 @@ Results faceoff_parallel(const EngineSpec& engine1, const EngineSpec& engine2,
             std::vector<std::string> snapshot_errors;
             size_t snapshot_positions = 0;
             merge_game_slots(tasks, slots, snapshot, snapshot_errors, snapshot_positions);
-            std::cout << format_results_block(snapshot, snapshot_positions, total_games, n,
-                                              engine1.name, engine2.name, snapshot_errors);
+            human_out(options) << format_results_block(snapshot, snapshot_positions, total_games,
+                                                       n, engine1.name, engine2.name,
+                                                       snapshot_errors);
         }
     };
 
@@ -728,12 +898,12 @@ Results faceoff_parallel(const EngineSpec& engine1, const EngineSpec& engine2,
 
     const std::string block = format_results_block(results, positions_played, total_games, n,
                                                    engine1.name, engine2.name, errors_log);
-    std::cout << block;
+    human_out(options) << block;
     if (!options.results_path.empty()) {
         std::ofstream out(options.results_path, std::ios::app);
         out << block;
     }
-    std::cout << std::string(70, '=') << '\n';
+    human_out(options) << std::string(70, '=') << '\n';
     return results;
 }
 
@@ -741,21 +911,28 @@ Results faceoff_parallel(const EngineSpec& engine1, const EngineSpec& engine2,
 
 Results faceoff(const EngineSpec& engine1, const EngineSpec& engine2, const ArenaOptions& options) {
     const std::string bar(70, '=');
-    std::cout << "\n"
-              << bar << "\nFaceoff between:\nEngine 1: " << engine1.name
-              << "\nEngine 2: " << engine2.name << "\n"
-              << bar << "\n\n";
+    human_out(options) << "\n"
+                       << bar << "\nFaceoff between:\nEngine 1: " << engine1.name
+                       << "\nEngine 2: " << engine2.name << "\n"
+                       << bar << "\n\n";
 
     const std::vector<std::string> positions = read_positions(options.positions_file);
 
     if (options.jobs > 1)
         return faceoff_parallel(engine1, engine2, options, positions);
 
+    // In jsonl mode the games' human-readable output moves to stderr so stdout
+    // stays a clean JSONL stream; text mode passes nullptr (the classic
+    // std::cout/std::cerr routing), byte-identical to before --format existed.
+    const GameOutput jsonl_human_io{&std::cerr, &std::cerr};
+    const GameOutput* game_io =
+        options.format == OutputFormat::Jsonl ? &jsonl_human_io : nullptr;
+
     // Spawn the engines once and reuse them across all games.
     Process proc1;
     Process proc2;
-    if (!spawn_and_greet(proc1, engine1, options.full_debug) ||
-        !spawn_and_greet(proc2, engine2, options.full_debug)) {
+    if (!spawn_and_greet(proc1, engine1, options.full_debug, game_io) ||
+        !spawn_and_greet(proc2, engine2, options.full_debug, game_io)) {
         std::cerr << "Warning: could not spawn engines for faceoff " << engine1.name << " vs "
                   << engine2.name << '\n';
         return {};
@@ -765,10 +942,12 @@ Results faceoff(const EngineSpec& engine1, const EngineSpec& engine2, const Aren
     std::vector<std::string> errors_log;
 
     const size_t n = std::min(static_cast<size_t>(options.max_positions), positions.size());
-    // Planned totals for the played/total display: every capped position gets
+    const std::vector<size_t> selected =
+        select_slice_indices(n, options.slice_index, options.slice_count);
+    // Planned totals for the played/total display: every selected position gets
     // `reps` reps of two games (both color assignments), unless --max-games
     // lowers the cap.
-    const size_t planned_games = n * static_cast<size_t>(options.reps) * 2;
+    const size_t planned_games = selected.size() * static_cast<size_t>(options.reps) * 2;
     const size_t total_games = options.max_games > 0
                                    ? std::min(planned_games, static_cast<size_t>(options.max_games))
                                    : planned_games;
@@ -780,16 +959,18 @@ Results faceoff(const EngineSpec& engine1, const EngineSpec& engine2, const Aren
     };
 
     size_t positions_played = 0;
-    for (size_t i = 0; i < n; ++i) {
+    for (const size_t i : selected) {
         const size_t pos_idx = i + 1;
         positions_played = pos_idx;
-        std::cout << "Position " << pos_idx << '\n';
+        human_out(options) << "Position " << pos_idx << '\n';
         for (int rep = 0; rep < options.reps; ++rep) {
-            std::cout << "Starting from " << positions[i] << '\n';
+            human_out(options) << "Starting from " << positions[i] << '\n';
 
             // Game 1: engine1 as White, engine2 as Black.
             const MatchResult r1 = play_one_match(engine1, engine2, options.time_limit_s,
-                                                  positions[i], options.full_debug, &proc1, &proc2);
+                                                  positions[i], options.full_debug, &proc1, &proc2,
+                                                  game_io);
+            emit_jsonl_game(options, engine1.name, engine2.name, i, rep, true, r1);
             if (!r1.ok) {
                 ++results.errors;
                 const std::string msg =
@@ -810,7 +991,9 @@ Results faceoff(const EngineSpec& engine1, const EngineSpec& engine2, const Aren
 
             // Game 2: engine2 as White, engine1 as Black.
             const MatchResult r2 = play_one_match(engine2, engine1, options.time_limit_s,
-                                                  positions[i], options.full_debug, &proc2, &proc1);
+                                                  positions[i], options.full_debug, &proc2, &proc1,
+                                                  game_io);
+            emit_jsonl_game(options, engine1.name, engine2.name, i, rep, false, r2);
             if (!r2.ok) {
                 ++results.errors;
                 const std::string msg =
@@ -834,24 +1017,24 @@ Results faceoff(const EngineSpec& engine1, const EngineSpec& engine2, const Aren
             break;
 
         if (pos_idx > 5 && pos_idx % 10 == 0)
-            std::cout << format_results_block(results, positions_played, total_games,
-                                              total_positions, engine1.name, engine2.name,
-                                              errors_log);
+            human_out(options) << format_results_block(results, positions_played, total_games,
+                                                       total_positions, engine1.name, engine2.name,
+                                                       errors_log);
     }
 
     const std::string block =
         format_results_block(results, positions_played, total_games, total_positions, engine1.name,
                              engine2.name, errors_log);
-    std::cout << block;
+    human_out(options) << block;
 
     if (!options.results_path.empty()) {
         std::ofstream out(options.results_path, std::ios::app);
         out << block;
     }
 
-    shutdown_engine(proc1, engine1.name, options.full_debug);
-    shutdown_engine(proc2, engine2.name, options.full_debug);
-    std::cout << bar << '\n';
+    shutdown_engine(proc1, engine1.name, options.full_debug, game_io);
+    shutdown_engine(proc2, engine2.name, options.full_debug, game_io);
+    human_out(options) << bar << '\n';
     return results;
 }
 
@@ -882,11 +1065,13 @@ void run_arena(const ArenaOptions& options) {
     if (engines_dir.empty())
         engines_dir = "engines";
 
-    const std::vector<EngineSpec> intsect_specs = parse_engine_list(intsect_entries, engines_dir);
-    const std::vector<EngineSpec> existing_specs = parse_engine_list(existing_entries, engines_dir);
+    const std::vector<EngineSpec> intsect_specs =
+        parse_engine_list(intsect_entries, engines_dir, human_out(options));
+    const std::vector<EngineSpec> existing_specs =
+        parse_engine_list(existing_entries, engines_dir, human_out(options));
 
     if (intsect_specs.empty()) {
-        std::cout << "No valid intsect engines found; making external entries fight.\n";
+        human_out(options) << "No valid intsect engines found; making external entries fight.\n";
         for (size_t i = 0; i + 1 < existing_specs.size(); ++i)
             faceoff(existing_specs[i], existing_specs[i + 1], options);
         return;
