@@ -1,10 +1,27 @@
 # Distributed Arena — Master/Worker Home Cluster
 
-Status: **plan (no code changed yet)** — work item for a future session.
-Branch: `vibe/distributed-arena`, branched from `main` — this branch adds only
-this document. The implementation depends on the parallel arenant `--jobs` from
-`vibe/parallel-arena-4-threads`: branch from there (or from `main` once it
-merges) when picking up this work item.
+Status: **stage 1 implemented (2026-12-23), integration testing on the real home
+machines remaining** — work branch `vibe/distributed-arena-impl` (branched from
+`main`, which already has the parallel arenant `--jobs`).
+
+Implemented:
+- Arenant `--format text|jsonl` and `--slice I/N` (§7.1) with unit tests;
+  default invocation verified unchanged against `main` (sequential output
+  byte-identical; parallel identical modulo pre-existing completion-order
+  nondeterminism). Commit `5ea08b7`.
+- Master orchestrator `arena-master.py` (§7.2) at the repo root — script
+  content reviewed with the owner; the desktop approval flow blocked the
+  agent's write attempts (no confirmation prompt ever surfaced), so the file
+  was saved from the reviewed chat copy. Syntax-checked (AST parse), not yet
+  run against real workers.
+- `hosts.txt` and `engines/cluster-engines.yaml` templates, `.gitignore` entries
+  for runtime artifacts, README section "Running a home cluster",
+  `DISTRIBUTED_ARENA_WORKER_SETUP.md` (§7.4/§7.6).
+
+Remaining acceptance (§8): run on the real home machines — dead host skipped,
+live checkpoints, final report equals the streamed lines, killed worker yields
+an incomplete-slice report, re-run dedups.
+
 Date: 2026-12-23. Owner: Wolf. Owner rulings recorded 2026-12-23 (§6).
 
 ## 1. Goal (owner's vision, paraphrased)
