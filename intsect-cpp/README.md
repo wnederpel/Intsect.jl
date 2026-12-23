@@ -109,8 +109,8 @@ the distributed arena (see `intsect-docs/DISTRIBUTED_ARENA_PLAN.md`). With
 file) and moves all human-readable output to **stderr**, so stdout streams cleanly
 over ssh. `--slice I/N` plays only the positions with `index % N == I` (strided,
 applied after `--max-positions` capping), so N workers can split one match without
-overlap; position indices stay global so games from different workers share one
-identity for dedup. The defaults (`text`, `0/1`) leave the classic output
+overlap; position indices stay global so every game is identifiable across
+workers. The defaults (`text`, `0/1`) leave the classic output
 unchanged — CI runs exactly that.
 
 ## Running a home cluster (distributed arena)
@@ -134,10 +134,9 @@ python arena-master.py --hosts hosts.txt --engines-file engines/cluster-engines.
 - `engines/cluster-engines.yaml`: `current` (working-tree build), `ref:<git-ref>`
   (engine built from a commit/branch, cached in `bundles/`), or an absolute
   worker-side path for external engines.
-- Results: `cluster_results.txt` (merged report) plus a `.games.jsonl` sidecar
-  that persists game identities across runs — re-running after a worker died
-  fills the gaps and deduplicates by (pairing, position, rep, color). Use a fresh
-  `--results-path` when changing engines, positions or time limit.
+- Results: `cluster_results.txt` (merged report). No state is kept between
+  runs — a failed or incomplete run is simply recomputed in full on the next
+  run (owner decision 2026-12-24).
 - Requirements on the master: Python 3, the Windows OpenSSH client, and WSL with
   `clang++`, `ninja`, `cmake` for the bundle build. Workers need only `sshd`
   (SSH key auth, home LAN only).

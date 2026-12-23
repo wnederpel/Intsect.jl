@@ -24,15 +24,14 @@ intsect-cpp/intsect-docs/DISTRIBUTED_ARENA_PLAN.md):
   D9     Old engine versions are git refs (the repo has no tags), materialized
          on demand and cached under bundles/<commit>/linux/.
   D10    Unreachable at start -> skip with a warning; dies mid-run -> reported
-         as an incomplete slice; re-running fills gaps; games are deduplicated
-         by identity (pairing, position index, rep, color assignment).
+         as an incomplete slice. Cross-run dedup was removed by owner decision
+         (2026-12-24): a failed or incomplete run is recomputed in full.
   D11    Home LAN only, SSH key auth (BatchMode), nothing exposed.
   O1     Console checkpoint every jobs*5 received game lines.
   O4     The incremental WSL build always runs for the working tree; the
          bundle is copied into bundles/<source-hash>/linux/ for identity.
   O5     Persistence mirrors the arenant: a results .txt (RESULTS-block style)
-         plus console logging as results arrive. A sidecar .games.jsonl log
-         persists game identities across runs for dedup.
+         plus console logging as results arrive. No state is kept between runs.
   O6     Score %, draws, errors and LOS are reported; SPRT bounds deferred.
 
 Master-side engines file (same YAML subset as the arenant's engines file):
@@ -607,21 +606,6 @@ class PairingStats:
             self.wins2 += 1
 
 
-def game_identity(rec: dict) -> tuple:
-    """Dedup key (D10): pairing, position index, rep, color assignment.
-
-    JSONL line order is completion order — nondeterministic under --jobs > 1
-    and across workers — so consumers must key on identity, never line order.
-    """
-    return (
-        rec["engine1"],
-        rec["engine2"],
-        rec["position_index"],
-        rec["rep"],
-        rec["engine1_is_white"],
-    )
-
-
 def los_percent(wins: int, losses: int) -> float:
     """Likelihood of superiority (normal approximation), draws excluded.
 
@@ -696,8 +680,7 @@ def main() -> int:
     ap.add_argument(
         "--results-path",
         default="cluster_results.txt",
-        help="merged report path; a sidecar .games.jsonl persists game "
-        "identities across runs for dedup (default: cluster_results.txt)",
+        help="merged report path (default: cluster_results.txt)",
     )
     ap.add_argument(
         "--time-limit", type=float, default=0.05, help="seconds per move (D8)"
@@ -739,7 +722,6 @@ def main() -> int:
     engines_path = Path(args.engines_file)
     positions_path = Path(args.positions_file)
     results_path = Path(args.results_path)
-    games_log_path = results_path.with_suffix(results_path.suffix + ".games.jsonl")
     perft_cache_path = REPO_ROOT / "perft_cache.json"
     for p, what in [
         (hosts_path, "hosts file"),
@@ -816,32 +798,8 @@ def main() -> int:
         f"expected games total: {expected_total}"
     )
 
-    # --- Dedup state from previous runs (D10/O5) -----------------------------
-    seen: set = set()
+    # --- Aggregation state (fresh every run; no cross-run state is kept) ------
     stats: dict = {f: PairingStats(engine1=f[0], engine2=f[1]) for f in faceoffs}
-    if games_log_path.exists():
-        loaded = 0
-        for line in games_log_path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                rec = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            ident = game_identity(rec)
-            if ident in seen:
-                continue
-            seen.add(ident)
-            key = (rec["engine1"], rec["engine2"])
-            if key in stats:
-                stats[key].add(rec)
-                loaded += 1
-        if loaded:
-            log(
-                f"Loaded {loaded} previously recorded game(s) from {games_log_path.name} "
-                f"(dedup, D10)"
-            )
 
     # --- Stage and deploy -----------------------------------------------------
     log("Staging bundle...")
@@ -917,7 +875,6 @@ def main() -> int:
     # --- Launch workers and aggregate live (plan section 4, steps 5-6) -------
     results_path.parent.mkdir(parents=True, exist_ok=True)
     results_path.write_text("", encoding="utf-8")  # the arenant truncates too
-    games_log = open(games_log_path, "a", encoding="utf-8")
 
     record_queue: queue.Queue = queue.Queue()
     logs_dir = REPO_ROOT / "logs"
@@ -959,10 +916,10 @@ def main() -> int:
             except json.JSONDecodeError:
                 warn(f"{w.host}: skipping non-JSON stdout line: {line[:120]!r}")
                 continue
-            record_queue.put((w, rec, line))
+            record_queue.put((w, rec))
         proc.wait()
         w.exit_code = proc.returncode
-        record_queue.put((w, None, None))  # sentinel: worker done
+        record_queue.put((w, None))  # sentinel: worker done
 
     threads = [
         threading.Thread(target=worker_thread, args=(w,), daemon=True) for w in workers
@@ -976,7 +933,7 @@ def main() -> int:
     log(f"Aggregating live; checkpoint every {checkpoint_every} game lines (O1)...")
     while done_workers < n_workers:
         try:
-            w, rec, raw = record_queue.get(timeout=0.5)
+            w, rec = record_queue.get(timeout=0.5)
         except queue.Empty:
             continue
         if rec is None:
@@ -988,20 +945,11 @@ def main() -> int:
             continue
         w.received_games += 1
         received += 1
-        ident = game_identity(rec)
-        if ident in seen:
-            continue  # dedup (D10)
-        seen.add(ident)
-        games_log.write(raw + "\n")
-        games_log.flush()
         key = (rec["engine1"], rec["engine2"])
         if key in stats:
             stats[key].add(rec)
         if received % checkpoint_every == 0:
-            log(
-                f"--- checkpoint: {received} game lines received, "
-                f"{len(seen)} unique games ---"
-            )
+            log(f"--- checkpoint: {received} game lines received ---")
             for f in faceoffs:
                 s = stats[f]
                 if s.games or s.errors:
@@ -1013,7 +961,6 @@ def main() -> int:
                         f"(score {score}%, LOS {los_percent(s.wins1, s.wins2):.1f}%, "
                         f"errors {s.errors})"
                     )
-    games_log.close()
     for t in threads:
         t.join(timeout=10)
 
@@ -1050,14 +997,15 @@ def main() -> int:
         report.append(
             "INCOMPLETE SLICES (D10): "
             + ", ".join(w.host for w in incomplete)
-            + " — re-running fills the gaps; games are deduplicated by identity."
+            + " — re-running recomputes the full match."
         )
         report.append("")
-    missing = expected_total - len(seen)
+    recorded = sum(s.games + s.errors for s in stats.values())
+    missing = expected_total - recorded
     if missing > 0:
         report.append(
             f"Missing games vs the full position set: {missing} "
-            f"(expected {expected_total}, recorded {len(seen)})"
+            f"(expected {expected_total}, recorded {recorded})"
         )
         report.append("")
     for f in faceoffs:
@@ -1069,7 +1017,6 @@ def main() -> int:
     with open(results_path, "a", encoding="utf-8") as f:
         f.write(report_text)
     log(f"\nReport written to {results_path}")
-    log(f"Game log (dedup across runs): {games_log_path}")
 
     perft_cache_path.write_text(json.dumps(perft_cache, indent=2), encoding="utf-8")
 
