@@ -20,7 +20,8 @@ Implemented:
 
 Remaining acceptance (§8): run on the real home machines — dead host skipped,
 live checkpoints, final report equals the streamed lines, killed worker yields
-an incomplete-slice report, re-run dedups.
+an incomplete-slice report; a failed run is recomputed in full (no cross-run
+dedup, owner decision 2026-12-24).
 
 Date: 2026-12-23. Owner: Wolf. Owner rulings recorded 2026-12-23 (§6).
 
@@ -96,9 +97,10 @@ Flow per arena run:
 6. Master parses the stream live: aggregate per pairing, print a checkpoint every
    `jobs * 5` completed games (ruling O1), and at the end write the merged report plus a
    list of incomplete slices (workers that died mid-run).
-7. Game identity for dedup on re-run: (engine pairing, position index, rep, color
-   assignment). JSONL line order is completion order — nondeterministic under `--jobs > 1`;
-   consumers must key on game identity, never on line order.
+7. Game identity: (engine pairing, position index, rep, color assignment).
+   JSONL line order is completion order — nondeterministic under `--jobs > 1`;
+   consumers must key on game identity, never on line order. (Cross-run dedup
+   removed by owner decision 2026-12-24 — see §6.)
 
 ## 5. Design decisions (made with the owner — do not reopen without reason)
 
@@ -128,8 +130,9 @@ Flow per arena run:
   files in `engines/` are convenience artifacts — equivalent Linux binaries build from the
   same tags.
 - **D10. Failure model**: unreachable at start → skip with warning; dies mid-run → its
-  games are lost and reported as an incomplete slice; re-running fills gaps; dedup by game
-  identity.
+  games are lost and reported as an incomplete slice. ~~re-running fills gaps; dedup by
+  game identity~~ → removed by owner decision 2026-12-24 (§6): re-running recomputes
+  the full match.
 - **D11. Security**: home LAN only, SSH key auth, nothing exposed to the internet. The
   workers are generic home machines (owner requirement): no services beyond `sshd`, keep
   them patched.
@@ -152,6 +155,10 @@ Flow per arena run:
   as results come in.
 - **O6 → deferred by owner** (SPRT bounds not yet considered): report score %, draws,
   errors and LOS meanwhile; pick concrete bounds later.
+- **2026-12-24 → cross-run dedup removed** (owner, during stage-1 review): no
+  `.games.jsonl` sidecar, no state between runs; a failed or incomplete run is
+  recomputed in full. Simpler over gap-filling for now. This overrides the
+  "re-running fills gaps; dedup by game identity" part of D10 below.
 
 ## 7. Implementation plan (file by file) — the work item
 
@@ -178,8 +185,8 @@ Flow per arena run:
      with `--slice i/n`; live JSONL parsing of stdout; checkpoint every `jobs * 5` games
      (O1); final merged report as .txt in the current RESULTS-block style with score %,
      draws, errors, LOS per pairing (SPRT bounds deferred, O6); incomplete-slice
-     reporting; dedup by game identity; persistence per O5 (appended results .txt +
-     console log as results arrive).
+     reporting; persistence per O5 (appended results .txt +
+     console log as results arrive; no state between runs, owner decision 2026-12-24).
    - Use `subprocess` with the Windows built-in `ssh`/`scp` (`BatchMode=yes`,
      `ConnectTimeout=5`).
 3. **Bundle layout**: `<bundle path>/` containing `intsect-cli`,
@@ -201,7 +208,8 @@ Flow per arena run:
 - Integration on the real home machines (owner): a dead host in hosts.txt is skipped with
   a warning; checkpoints appear live during the run; the final report equals the sum of
   the streamed game lines; killing a worker mid-run yields an incomplete-slice report;
-  re-running dedups games.
+  re-running recomputes the full match (cross-run dedup removed by owner decision
+  2026-12-24).
 - Performance sanity: total wall time ≈ the slowest worker's slice time (plus deploy),
   not the sum of all slices.
 

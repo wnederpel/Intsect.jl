@@ -11,4 +11,3 @@ bundles/
 logs/
 perft_cache.json
 cluster_results.txt
-*.games.jsonl
