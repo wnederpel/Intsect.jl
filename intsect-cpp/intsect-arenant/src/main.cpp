@@ -24,6 +24,10 @@ void print_usage() {
               << "  --reps N               Games per color assignment per position (default: 2)\n"
               << "  --max-games N          Stop after N games attempted (default: 0 = no cap)\n"
               << "  --jobs N, -j N         Parallel games per faceoff (default: 4; 1 = sequential)\n"
+              << "  --format FMT           text (default) or jsonl: one JSON line per game on\n"
+              << "                         stdout, human-readable output moved to stderr\n"
+              << "  --slice I/N            Play only positions with index % N == I (0-based,\n"
+              << "                         after --max-positions capping; default 0/1 = all)\n"
               << "  --debug                Print warnings for failed games\n"
               << "  --full-debug           Print all engine I/O\n"
               << "  -h, --help             Show this help\n"
@@ -63,7 +67,24 @@ int main(int argc, char** argv) {
             options.max_games = std::stoi(next());
         else if (arg == "--jobs" || arg == "-j")
             options.jobs = std::stoi(next());
-        else if (arg == "--debug")
+        else if (arg == "--format") {
+            const std::string fmt = next();
+            if (fmt == "text")
+                options.format = intsect::arenant::OutputFormat::Text;
+            else if (fmt == "jsonl")
+                options.format = intsect::arenant::OutputFormat::Jsonl;
+            else {
+                std::cerr << "Error: --format must be 'text' or 'jsonl', got: " << fmt << '\n';
+                std::exit(2);
+            }
+        } else if (arg == "--slice") {
+            const std::string spec = next();
+            if (!intsect::arenant::parse_slice_spec(spec, options.slice_index,
+                                                    options.slice_count)) {
+                std::cerr << "Error: --slice must be I/N with 0 <= I < N, got: " << spec << '\n';
+                std::exit(2);
+            }
+        } else if (arg == "--debug")
             options.debug = true;
         else if (arg == "--full-debug")
             options.full_debug = true;

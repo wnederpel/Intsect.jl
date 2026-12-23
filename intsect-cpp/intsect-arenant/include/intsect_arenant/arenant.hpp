@@ -20,7 +20,7 @@
 
 #include <cstddef>
 #include <functional>
-#include <iosfwd>
+#include <iostream>
 #include <map>
 #include <optional>
 #include <string>
@@ -46,6 +46,7 @@ struct MatchResult {
     bool ok = false;
     Color victor = Color::None; // valid when ok
     std::string error;          // valid when !ok
+    int plies = 0;              // moves successfully applied to the tracked board
 };
 
 // One game in a faceoff's task list (see build_game_tasks).
@@ -53,6 +54,8 @@ struct GameTask {
     size_t position_index;        // 0-based index into the positions list
     int rep = 0;                  // 0-based rep index within the position
     bool engine1_is_white = true; // false: colors swapped (the rep's "Game 2")
+
+    bool operator==(const GameTask&) const = default;
 };
 
 // The outcome of one played game plus its buffered output (parallel mode).
@@ -70,6 +73,14 @@ struct GameOutput {
     std::ostream* err = nullptr;
 };
 
+// Per-game output format. Text (the default) keeps the classic human-readable
+// progress + RESULTS blocks on stdout, byte-identical to before this option
+// existed. Jsonl emits one JSON line per completed game on stdout (see
+// JsonlGameRecord) and routes all human-readable output to stderr, so stdout
+// is a clean machine-readable stream (used by the distributed arena master,
+// which reads it over ssh).
+enum class OutputFormat { Text, Jsonl };
+
 struct ArenaOptions {
     bool debug = false;
     bool full_debug = false;
@@ -81,6 +92,9 @@ struct ArenaOptions {
     int reps = 2;             // Julia: 1:2 games per color assignment
     int max_games = 0;        // 0 = no cap; otherwise stop after this many games
     int jobs = 4;             // parallel games per faceoff; 1 = sequential behavior
+    OutputFormat format = OutputFormat::Text;
+    int slice_index = 0; // --slice i/n: play positions with index % n == i
+    int slice_count = 1; // 1/1 (the default) plays every position
 };
 
 // ---- Pure helpers (unit-testable, no processes) ----
@@ -99,11 +113,14 @@ std::optional<std::string> find_latest_engine(const std::string& engines_dir);
 
 // Parses one engines-file entry into an EngineSpec, or nullopt to skip it.
 // engines_dir is the directory that relative entries resolve against.
+// diag receives the occasional human-readable notice (default: std::cout).
 std::optional<EngineSpec> parse_engine_entry(const std::string& entry,
-                                             const std::string& engines_dir);
+                                             const std::string& engines_dir,
+                                             std::ostream& diag = std::cout);
 
 std::vector<EngineSpec> parse_engine_list(const std::vector<std::string>& entries,
-                                          const std::string& engines_dir);
+                                          const std::string& engines_dir,
+                                          std::ostream& diag = std::cout);
 
 // Reads starting positions (one semicolon-separated move list per line).
 std::vector<std::string> read_positions(const std::string& filepath);
@@ -111,7 +128,10 @@ std::vector<std::string> read_positions(const std::string& filepath);
 // Formats the RESULTS block like the Julia format_results_block.
 // Games and positions are shown as played/total. positions_played is the number
 // of starting positions actually used (the Julia original printed the whole
-// file's line count here, which was misleading).
+// file's line count here, which was misleading). With --slice i/n the position
+// numbers refer to the full positions file, so a sliced run can show e.g.
+// "Positions played: 298/300" while playing every n-th position; the games
+// played/total counts are always relative to the slice itself.
 std::string format_results_block(const Results& results, size_t positions_played,
                                  size_t total_games, size_t total_positions,
                                  const std::string& engine1_name, const std::string& engine2_name,
@@ -121,12 +141,59 @@ std::string format_results_block(const Results& results, size_t positions_played
 // (shortest round-trip, always with a decimal point: 1.0, 0.05).
 std::string format_seconds(double value);
 
+// ---- Slice selection (unit-testable, no processes) ----
+
+// Parses a --slice value of the form "i/n" with 0 <= i < n and n >= 1.
+// Returns false on malformed input; outputs are only written on success.
+bool parse_slice_spec(const std::string& arg, int& slice_index, int& slice_count);
+
+// Returns the 0-based indices into the full (already --max-positions-capped)
+// positions list that slice i/n plays: strided selection, index % n == i.
+// Slice 0/1 selects every index. Position numbers in progress output and the
+// JSONL position_index field always refer to this full list, so games from
+// different slices share one global identity.
+std::vector<size_t> select_slice_indices(size_t n_positions, int slice_index, int slice_count);
+
+// ---- Per-game JSONL output (unit-testable, no processes) ----
+
+// One completed game, as streamed on stdout in --format jsonl mode. All
+// indices are 0-based and refer to the full positions file / rep list, so a
+// consumer can dedup games by (engine pairing, position_index, rep,
+// engine1_is_white) regardless of completion order or which slice played them.
+struct JsonlGameRecord {
+    std::string ts;             // ISO 8601 UTC completion time, e.g. 2026-12-23T10:15:30Z
+    std::string engine1;        // faceoff engine 1 name
+    std::string engine2;        // faceoff engine 2 name
+    size_t position_index = 0; // 0-based index into the full positions file
+    int rep = 0;                // 0-based rep index within the position
+    bool engine1_is_white = true;
+    bool ok = false;
+    std::string victor; // "white" | "black" | "draw" (winning color), "none" when !ok
+    int plies = 0;
+    std::string error; // empty when ok
+};
+
+// Escapes a string for embedding in a JSON string literal.
+std::string json_escape(const std::string& s);
+
+// Formats one JSONL line (no trailing newline) with a fixed field order.
+std::string format_jsonl_game(const JsonlGameRecord& rec);
+
+// Current UTC time as an ISO 8601 string ("%Y-%m-%dT%H:%M:%SZ").
+std::string iso8601_now_utc();
+
 // ---- Parallel game scheduling (unit-testable, no processes) ----
 
 // Builds the full task list in the sequential iteration order: position-major,
 // then rep, then game 1 (engine1 White) before game 2 (colors swapped).
 // Count is n_positions * reps * 2.
 std::vector<GameTask> build_game_tasks(size_t n_positions, int reps);
+
+// Same as build_game_tasks, but over an explicit list of position indices
+// (e.g. the output of select_slice_indices). The tasks' position_index is the
+// given global index, so sliced runs keep a global game identity.
+std::vector<GameTask> build_game_tasks_for(const std::vector<size_t>& position_indices,
+                                           int reps);
 
 // Merges completed per-game slots into the faceoff totals in task order, so a
 // parallel run reports exactly the structure a sequential run would.
