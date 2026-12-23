@@ -1,8 +1,9 @@
 # Distributed Arena — Master/Worker Home Cluster
 
-Status: **stage 1 implemented (2026-12-23), integration testing on the real home
-machines remaining** — work branch `vibe/distributed-arena-impl` (branched from
-`main`, which already has the parallel arenant `--jobs`).
+Status: **stage 1 implemented (2026-12-23, simplified 2026-12-24), integration
+testing on the real home machines remaining** — work branch
+`vibe/distributed-arena-impl` (branched from `main`, which already has the
+parallel arenant `--jobs`).
 
 Implemented:
 - Arenant `--format text|jsonl` and `--slice I/N` (§7.1) with unit tests;
@@ -15,8 +16,13 @@ Implemented:
   was saved from the reviewed chat copy. Syntax-checked (AST parse), not yet
   run against real workers.
 - `hosts.txt` and `engines/cluster-engines.yaml` templates, `.gitignore` entries
-  for runtime artifacts, README section "Running a home cluster",
-  `DISTRIBUTED_ARENA_WORKER_SETUP.md` (§7.4/§7.6).
+  for runtime artifacts, README section "Running a home cluster" (incl. the
+  manual WSL engine-build commands), `DISTRIBUTED_ARENA_WORKER_SETUP.md`
+  (§7.4/§7.6).
+- Simplifications by owner decision 2026-12-24 (recorded in §6): cross-run dedup
+  removed; engines file takes plain paths only (`current`/`ref:` removed, owner
+  builds Linux engines manually in WSL); the master auto-builds only the worker
+  arenant. Commits `d9e74b8`, `<this commit>`.
 
 Remaining acceptance (§8): run on the real home machines — dead host skipped,
 live checkpoints, final report equals the streamed lines, killed worker yields
@@ -125,10 +131,12 @@ Flow per arena run:
   speed differences then bias all pairings equally and average out.
 - **D8. Fixed time limit per run** (e.g. 0.05 s), release builds only. Record a per-worker
   perft benchmark (nodes/sec) once per machine, for comparability context.
-- **D9. Old engine versions are shared as git tags/commits, not binaries.** The master
-  materializes and caches `bundles/<version>/<os>/` on demand; the released Windows .exe
-  files in `engines/` are convenience artifacts — equivalent Linux binaries build from the
-  same tags.
+- **D9. Old engine versions are shared as git tags/commits, not binaries.** ~~The master
+  materializes and caches `bundles/<version>/<os>/` on demand~~ → owner decision
+  2026-12-24 (§6): the master no longer builds engines at all; the owner builds Linux
+  engines manually in WSL (commands in the README) and points a normal-format engines
+  file at the binaries. The released Windows .exe files in `engines/` remain convenience
+  artifacts.
 - **D10. Failure model**: unreachable at start → skip with warning; dies mid-run → its
   games are lost and reported as an incomplete slice. ~~re-running fills gaps; dedup by
   game identity~~ → removed by owner decision 2026-12-24 (§6): re-running recomputes
@@ -159,6 +167,14 @@ Flow per arena run:
   `.games.jsonl` sidecar, no state between runs; a failed or incomplete run is
   recomputed in full. Simpler over gap-filling for now. This overrides the
   "re-running fills gaps; dedup by game identity" part of D10 below.
+- **2026-12-24 → engines file takes plain paths only** (owner, stage-1 review):
+  `current`/`ref:` entries removed from `arena-master.py`. The owner builds Linux
+  engines manually in WSL (commands documented in the README) and points a
+  normal-format engines file at the binaries; every listed binary is deployed to
+  every worker. The master auto-builds only the worker **arenant** from the
+  working tree (chosen over an `--arenant-path` flag so workers always have
+  `--slice`/`--format jsonl`). Overrides D9's master-materializes-refs and
+  narrows O4's bundle to the arenant.
 
 ## 7. Implementation plan (file by file) — the work item
 

@@ -2,17 +2,18 @@
 """arena-master.py — distributed arena master (DISTRIBUTED_ARENA_PLAN.md, stage 1).
 
 Runs the intsect arenant across a home cluster of Linux workers over SSH:
-discovers reachable workers from hosts.txt, builds and deploys a Linux bundle
-via WSL, launches one sliced arenant per worker (--slice i/n --format jsonl),
-aggregates the streamed per-game JSONL lines live, and writes a merged report
-in the arenant's RESULTS-block style.
+discovers reachable workers from hosts.txt, auto-builds the worker arenant
+from the working tree in WSL, deploys it together with the Linux engine
+binaries listed in the engines file, launches one sliced arenant per worker
+(--slice i/n --format jsonl), aggregating the streamed per-game JSONL lines
+live, and writes a merged report in the arenant's RESULTS-block style.
 
 Design decisions implemented here (see
 intsect-cpp/intsect-docs/DISTRIBUTED_ARENA_PLAN.md):
 
   D1/D2  SSH is the entire worker infrastructure; discovery is a static
          hosts.txt plus a reachability check. No daemons, no extra ports.
-  D3/D4  The master is the Windows dev machine; the Linux bundle is built in
+  D3/D4  The master is the Windows dev machine; the worker arenant is built in
          one persistent WSL directory (incremental; Ninja no-ops when nothing
          changed) and cached under bundles/<source-hash>/linux/.
   D5/D6  Workers stream one JSON line per completed game on stdout; positions
@@ -21,29 +22,37 @@ intsect-cpp/intsect-docs/DISTRIBUTED_ARENA_PLAN.md):
          so hardware speed differences bias all pairings equally.
   D8     Fixed time limit per run, release builds only; a per-worker perft
          benchmark (fixed work) is recorded once per machine for context.
-  D9     Old engine versions are git refs (the repo has no tags), materialized
-         on demand and cached under bundles/<commit>/linux/.
+  D9     Old engine versions are built manually in WSL (owner decision
+         2026-12-24: ref:/current entries removed; the engines file takes
+         plain paths only). The master auto-builds only the worker arenant.
   D10    Unreachable at start -> skip with a warning; dies mid-run -> reported
          as an incomplete slice. Cross-run dedup was removed by owner decision
          (2026-12-24): a failed or incomplete run is recomputed in full.
   D11    Home LAN only, SSH key auth (BatchMode), nothing exposed.
   O1     Console checkpoint every jobs*5 received game lines.
-  O4     The incremental WSL build always runs for the working tree; the
-         bundle is copied into bundles/<source-hash>/linux/ for identity.
+  O4     The incremental WSL build always runs for the working-tree arenant;
+         the binary is copied into bundles/<source-hash>/linux/ for identity.
   O5     Persistence mirrors the arenant: a results .txt (RESULTS-block style)
          plus console logging as results arrive. No state is kept between runs.
   O6     Score %, draws, errors and LOS are reported; SPRT bounds deferred.
 
-Master-side engines file (same YAML subset as the arenant's engines file):
+Engines file (same format as the normal arenant engines file — same YAML
+subset, same `intsect:` / `existing_engines:` keys, same faceoff rules).
+Every entry is a path to a Linux engine binary readable from this master:
+absolute (Windows path or \\\\wsl.localhost\\<distro>\\... UNC path into WSL),
+or relative to the engines file's directory (the arenant's resolution rule).
+Each listed binary is deployed to every worker. Build the binaries in WSL
+yourself — see the README "Running a home cluster" section for the commands.
+Special entries (latest, source, current, ref:...) are not supported here.
 
   intsect:
-    - current              # working tree, incremental WSL build
-    - ref:my-branch        # any git ref (commit, branch); built and cached
+    - ..\\engines-linux\\intsect-cli-mychange
   existing_engines:
-    - /opt/engines/MzingaEngine   # absolute path already present on workers
+    - ..\\engines-linux\\MzingaEngine
 
 Only Python's standard library is used. Requires the Windows OpenSSH client
-(ssh/scp on PATH) and WSL with clang++, ninja and cmake for bundle builds.
+(ssh/scp on PATH) and WSL with clang++, ninja and cmake (used to auto-build
+the worker arenant from the working tree).
 
 Status: written but not yet run against real workers (stage-1 integration
 testing on the home machines is the remaining acceptance step, plan section 8).
@@ -78,7 +87,6 @@ PERFT_DEPTH_DEFAULT = 6
 PERFT_NODES = {6: 12_219_480}
 
 WSL_SRC_DIR = "$HOME/arena-build/src"  # persistent incremental build (O4)
-WSL_REFS_DIR = "$HOME/arena-refs"  # per-ref source materialization (D9)
 
 
 # ---------------------------------------------------------------------------
@@ -179,46 +187,59 @@ def parse_engines_yaml(text: str) -> dict:
 
 @dataclasses.dataclass
 class EngineInstall:
-    name: str  # engine name on the worker (binary file name)
-    kind: str  # "current" | "ref" | "external"
-    ref: str | None = None  # git ref for kind == "ref"
-    external_path: str | None = None  # worker-side absolute path for "external"
-    local_binary: Path | None = None  # built binary in the bundle cache
+    name: str  # engine name on the worker (binary file name, .exe stripped)
+    local_binary: Path  # master-side path to the Linux binary; deployed to workers
 
 
 def resolve_engines(engines_file: Path) -> tuple[list, list]:
-    """Parse the master-side engines file into intsect and existing installs."""
+    """Parse a normal arenant-format engines file into intsect/existing installs.
+
+    Every entry is a path to a Linux engine binary readable from this master:
+    absolute (Windows path or a \\\\wsl.localhost UNC path into WSL), or relative
+    to the engines file's directory — the arenant's resolution rule. Special
+    entries (latest, source, current, ref:...) are rejected: build the engine
+    in WSL and point at the binary (see README "Running a home cluster").
+    """
     data = parse_engines_yaml(engines_file.read_text(encoding="utf-8"))
-    intsect_entries = data.get("intsect", [])
-    existing_entries = data.get("existing_engines", [])
+    base = engines_file.parent
 
-    def resolve(entry: str, is_intsect: bool) -> EngineInstall:
+    def resolve(entry: str) -> EngineInstall:
         entry = entry.strip()
-        if is_intsect and entry == "current":
-            return EngineInstall(name="intsect-cli-current", kind="current")
-        if is_intsect and entry.startswith("ref:"):
-            ref = entry[len("ref:") :].strip()
-            if not ref:
-                raise SystemExit(
-                    f"Error: empty git ref in engines file entry: {entry!r}"
-                )
-            return EngineInstall(
-                name=f"intsect-cli-{sanitize(ref)}", kind="ref", ref=ref
+        if entry in ("latest", "source", "current") or entry.startswith("ref:"):
+            raise SystemExit(
+                f"Error: entry {entry!r} is not a path. Cluster engines files take\n"
+                "plain paths to Linux binaries only — build the engine in WSL and\n"
+                "point at the binary (see README 'Running a home cluster')."
             )
-        if entry.startswith("/"):
-            # External engine already installed on the workers (D9: old intsect
-            # versions are refs, not binaries; other engines are worker-side).
-            return EngineInstall(
-                name=Path(entry).name, kind="external", external_path=entry
+        if entry.startswith("/") or (
+            entry.startswith("\\") and not entry.startswith("\\\\")
+        ):
+            raise SystemExit(
+                f"Error: entry {entry!r} looks like a WSL path, which Windows Python\n"
+                "cannot read. Use a UNC path (\\\\wsl.localhost\\<distro>\\...) or copy\n"
+                "the binary to a Windows path first."
             )
-        raise SystemExit(
-            f"Error: cannot use engines file entry {entry!r} on Linux workers.\n"
-            "Use 'current', 'ref:<git-ref>' for intsect engines, or an absolute\n"
-            "worker-side path (starting with /) for external engines."
-        )
+        p = Path(entry)
+        if not p.is_absolute():
+            p = base / p
+        if not p.is_file():
+            raise SystemExit(
+                f"Error: engine binary not found: {p} "
+                f"(entry {entry!r} in {engines_file})"
+            )
+        name = p.name
+        if name.lower().endswith(".exe"):
+            name = name[:-4]  # same name derivation as the arenant
+        return EngineInstall(name=name, local_binary=p)
 
-    intsect = [resolve(e, True) for e in intsect_entries]
-    existing = [resolve(e, False) for e in existing_entries]
+    intsect = [resolve(e) for e in data.get("intsect", [])]
+    existing = [resolve(e) for e in data.get("existing_engines", [])]
+    names = [i.name for i in intsect + existing]
+    if len(names) != len(set(names)):
+        raise SystemExit(
+            "Error: duplicate engine file names in the engines file — deployed\n"
+            "binaries would collide in the worker's engines/ directory."
+        )
     return intsect, existing
 
 
@@ -246,7 +267,8 @@ def plan_faceoffs(intsect_names: list, existing_names: list) -> list:
 
 
 # ---------------------------------------------------------------------------
-# Bundle building via WSL (D4/O4 for the working tree, D9 for git refs)
+# Worker arenant build via WSL (O4; owner decision 2026-12-24: only the
+# arenant is auto-built — engines come from the engines file as plain paths)
 # ---------------------------------------------------------------------------
 
 
@@ -285,25 +307,26 @@ def wsl_copy_out(wsl_src: str, windows_dst: Path, wsl_dist: str | None) -> None:
         raise RuntimeError(f"copying {wsl_src} out of WSL failed: {r.stderr.strip()}")
 
 
-def build_current_bundle(wsl_dist: str | None, skip_build: bool) -> tuple:
-    """Build the working tree in the persistent WSL dir (O4).
+def build_arenant(wsl_dist: str | None, skip_build: bool) -> tuple:
+    """Build the worker arenant from the working tree in the persistent WSL dir.
 
-    Returns (arenant binary, intsect-cli binary, source hash). The incremental
-    build no-ops in about a second when nothing changed; the artifacts are
-    copied into bundles/<source-hash>/linux/ for version identity.
+    Returns (arenant binary, source hash). The incremental build no-ops in
+    about a second when nothing changed; the binary is cached under
+    bundles/<source-hash>/linux/ for version identity. Only the arenant is
+    auto-built (owner decision 2026-12-24) so workers always have an arenant
+    with --slice/--format jsonl, regardless of the engines being tested.
     """
     src_hash = current_source_hash()
     cache = BUNDLES_DIR / src_hash / "linux"
     arenant = cache / "intsect-arenant"
-    cli = cache / "intsect-cli"
     if skip_build:
-        if not (arenant.exists() and cli.exists()):
-            raise SystemExit(f"Error: --skip-build but no cached bundle at {cache}")
-        return arenant, cli, src_hash
+        if not arenant.exists():
+            raise SystemExit(f"Error: --skip-build but no cached arenant at {arenant}")
+        return arenant, src_hash
 
-    log("Syncing source into WSL and running the incremental release build (O4)...")
-    # tar the needed paths on Windows, extract inside the WSL filesystem
-    # (building in /mnt/c is much slower; D4).
+    log("Syncing source into WSL and building the worker arenant (O4)...")
+    # tar the source on Windows, extract inside the WSL filesystem (building
+    # in /mnt/c is much slower; D4).
     tar = subprocess.Popen(
         [
             "tar",
@@ -313,7 +336,6 @@ def build_current_bundle(wsl_dist: str | None, skip_build: bool) -> tuple:
             "-C",
             str(REPO_ROOT),
             "intsect-cpp",
-            "starting_positions.txt",
         ],
         stdout=subprocess.PIPE,
     )
@@ -331,7 +353,7 @@ def build_current_bundle(wsl_dist: str | None, skip_build: bool) -> tuple:
 
     r = wsl_run(
         f'cd "{WSL_SRC_DIR}/intsect-cpp" && cmake --preset release '
-        f"&& cmake --build --preset release --target intsect-cli intsect-arenant",
+        f"&& cmake --build --preset release --target intsect-arenant",
         wsl_dist,
         timeout=3600,
     )
@@ -340,67 +362,8 @@ def build_current_bundle(wsl_dist: str | None, skip_build: bool) -> tuple:
 
     build_dir = f"{WSL_SRC_DIR}/intsect-cpp/build/release"
     wsl_copy_out(f"{build_dir}/intsect-arenant/intsect-arenant", arenant, wsl_dist)
-    wsl_copy_out(f"{build_dir}/intsect-cli/intsect-cli", cli, wsl_dist)
-    log(f"Bundle cached at {cache.relative_to(REPO_ROOT)} (source {src_hash})")
-    return arenant, cli, src_hash
-
-
-def build_ref_engine(ref: str, wsl_dist: str | None, skip_build: bool) -> tuple:
-    """Materialize and build intsect-cli from a git ref (D9), cached by commit.
-
-    Returns (cli binary, commit sha). Only the engine is built from the ref;
-    the arenant always comes from the working tree so that workers have the
-    --slice/--format options regardless of how old the engine is.
-    """
-    sha = git("rev-parse", ref)
-    key = sha[:16]
-    cache = BUNDLES_DIR / key / "linux"
-    cli = cache / "intsect-cli"
-    if cli.exists():
-        return cli, sha
-    if skip_build:
-        raise SystemExit(
-            f"Error: --skip-build but no cached bundle for ref {ref!r} ({key})"
-        )
-
-    log(
-        f"Building engine from git ref {ref!r} ({key}) — first time only, then cached (D9)..."
-    )
-    archive = subprocess.Popen(
-        ["git", "archive", "--format=tar", ref, "intsect-cpp"],
-        cwd=REPO_ROOT,
-        stdout=subprocess.PIPE,
-    )
-    assert archive.stdout is not None
-    r = wsl_run(
-        f'mkdir -p "{WSL_REFS_DIR}/{key}" && tar -xf - -C "{WSL_REFS_DIR}/{key}"',
-        wsl_dist,
-        stdin=archive.stdout,
-        timeout=600,
-    )
-    archive.stdout.close()
-    archive.wait()
-    if r.returncode != 0:
-        raise RuntimeError(
-            f"materializing ref {ref!r} in WSL failed: {r.stderr.strip()}"
-        )
-
-    r = wsl_run(
-        f'cd "{WSL_REFS_DIR}/{key}/intsect-cpp" && cmake --preset release '
-        f"&& cmake --build --preset release --target intsect-cli",
-        wsl_dist,
-        timeout=3600,
-    )
-    if r.returncode != 0:
-        raise RuntimeError(f"WSL build of ref {ref!r} failed:\n{r.stdout}\n{r.stderr}")
-
-    wsl_copy_out(
-        f"{WSL_REFS_DIR}/{key}/intsect-cpp/build/release/intsect-cli/intsect-cli",
-        cli,
-        wsl_dist,
-    )
-    log(f"Engine cached at {cache.relative_to(REPO_ROOT)}")
-    return cli, sha
+    log(f"Arenant cached at {cache.relative_to(REPO_ROOT)} (source {src_hash})")
+    return arenant, src_hash
 
 
 # ---------------------------------------------------------------------------
@@ -711,10 +674,10 @@ def main() -> int:
     ap.add_argument(
         "--skip-build",
         action="store_true",
-        help="reuse cached bundles without building (error if missing)",
+        help="reuse the cached worker arenant without building (error if missing)",
     )
     ap.add_argument(
-        "--wsl-dist", default=None, help="WSL distro name (default: default)"
+        "--wsl-dist", default="ubuntu", help="WSL distro name (default: ubuntu)"
     )
     args = ap.parse_args()
 
@@ -751,26 +714,18 @@ def main() -> int:
         f"{n_workers - 1}/{n_workers}"
     )
 
-    # --- Resolve engines and build bundles (D4/D9/O4) ------------------------
+    # --- Resolve engines and build the worker arenant (O4) -------------------
     intsect_installs, existing_installs = resolve_engines(engines_path)
     installs = intsect_installs + existing_installs
     if not installs:
         raise SystemExit("Error: engines file has no usable entries")
-    if any(i.kind in ("current", "ref") for i in installs) and not args.skip_build:
+    if not args.skip_build:
         check_wsl(args.wsl_dist)
 
-    # The arenant always comes from the working-tree build so workers have
-    # --slice/--format jsonl regardless of engine versions (D9).
-    arenant, cli_current, src_hash = build_current_bundle(
-        args.wsl_dist, args.skip_build
-    )
-    for inst in installs:
-        if inst.kind == "current":
-            inst.local_binary = cli_current
-        elif inst.kind == "ref":
-            inst.local_binary, _ = build_ref_engine(
-                inst.ref, args.wsl_dist, args.skip_build
-            )
+    # The worker arenant is auto-built from the working tree so workers always
+    # have --slice/--format jsonl (owner decision 2026-12-24); the engines
+    # themselves come from the engines file as plain paths.
+    arenant, src_hash = build_arenant(args.wsl_dist, args.skip_build)
 
     intsect_names = [i.name for i in intsect_installs]
     existing_names = [i.name for i in existing_installs]
@@ -808,9 +763,6 @@ def main() -> int:
     (staging_common / "intsect-arenant").write_bytes(arenant.read_bytes())
     (staging_common / "intsect-arenant").chmod(0o755)
     for inst in installs:
-        if inst.kind == "external":
-            continue
-        assert inst.local_binary is not None
         target = staging_common / "engines" / inst.name
         target.write_bytes(inst.local_binary.read_bytes())
         target.chmod(0o755)
@@ -836,11 +788,11 @@ def main() -> int:
             lines.append(f"  - {w.dir}/engines/{inst.name}")
         lines.append("existing_engines:")
         for inst in existing_installs:
-            lines.append(f"  - {inst.external_path}")
+            lines.append(f"  - {w.dir}/engines/{inst.name}")
         (staging / "engines.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
         deploy(staging, w)
 
-    # --- Perft benchmark (D8), cached per host+bundle ------------------------
+    # --- Perft benchmark (D8), cached per host+engine binary ------------------
     perft_cache = {}
     if perft_cache_path.exists():
         try:
@@ -848,29 +800,27 @@ def main() -> int:
         except json.JSONDecodeError:
             perft_cache = {}
     if not args.no_perft:
-        bench_engine = next((i.name for i in installs if i.kind == "current"), None)
-        if bench_engine is None:
-            bench_engine = next((i.name for i in installs if i.kind == "ref"), None)
-        if bench_engine is None:
-            warn("no built intsect engine to benchmark; skipping perft")
-        else:
-            for w in workers:
-                key = f"{w.host}|{src_hash}"
-                if key in perft_cache:
-                    w.perft_mnps = perft_cache[key]["mnps"]
-                    continue
-                mnps = perft_benchmark(w, bench_engine, args.perft_depth)
-                if mnps is not None:
-                    w.perft_mnps = mnps
-                    perft_cache[key] = {
-                        "mnps": mnps,
-                        "depth": args.perft_depth,
-                        "ts": datetime.datetime.now().isoformat(timespec="seconds"),
-                    }
-                    log(
-                        f"Perft benchmark {w.host}: {mnps:.1f} MN/s "
-                        f"(perft {args.perft_depth}, fixed work)"
-                    )
+        # Fixed work, so MN/s compares machines (D8). Benchmark with the first
+        # intsect engine (else the first engine listed).
+        bench = intsect_installs[0] if intsect_installs else installs[0]
+        bench_hash = hashlib.sha256(bench.local_binary.read_bytes()).hexdigest()[:16]
+        for w in workers:
+            key = f"{w.host}|{bench.name}|{bench_hash}"
+            if key in perft_cache:
+                w.perft_mnps = perft_cache[key]["mnps"]
+                continue
+            mnps = perft_benchmark(w, bench.name, args.perft_depth)
+            if mnps is not None:
+                w.perft_mnps = mnps
+                perft_cache[key] = {
+                    "mnps": mnps,
+                    "depth": args.perft_depth,
+                    "ts": datetime.datetime.now().isoformat(timespec="seconds"),
+                }
+                log(
+                    f"Perft benchmark {w.host}: {mnps:.1f} MN/s "
+                    f"(perft {args.perft_depth}, fixed work)"
+                )
 
     # --- Launch workers and aggregate live (plan section 4, steps 5-6) -------
     results_path.parent.mkdir(parents=True, exist_ok=True)
@@ -980,7 +930,9 @@ def main() -> int:
         f"Engines file: {engines_path}, positions: {positions_path} "
         f"({n_positions} positions)"
     )
-    report.append(f"Bundle: bundles/{src_hash}/linux (working tree)")
+    report.append(
+        f"Worker arenant: bundles/{src_hash}/linux (auto-built from the working tree)"
+    )
     report.append("")
     report.append("Workers:")
     for w in workers:

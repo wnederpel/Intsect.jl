@@ -11,3 +11,4 @@ bundles/
 logs/
 perft_cache.json
 cluster_results.txt
+engines-linux/

@@ -1,19 +1,21 @@
-# Master-side engines file for the distributed arena (arena-master.py).
-# Same YAML subset as the arenant's engines file, but entries describe what
-# should run on the Linux workers:
+# Engines file for the distributed arena (arena-master.py).
 #
-#   current        the working tree, built incrementally in WSL (release)
-#   ref:<git-ref>  any git ref (commit/branch; the repo has no tags) — the
-#                  engine is built from it once and cached in bundles/
-#   /abs/path      an external engine already installed on every worker at
-#                  that absolute path (passed through unchanged)
+# Same format as the normal arenant engines file: `intsect:` and
+# `existing_engines:` lists, same faceoff rules (each intsect entry vs the
+# next, then the last intsect entry vs every existing engine, plus the
+# runner-up vs every existing engine when there is more than one).
 #
-# Faceoffs mirror the arenant's run_arena: each intsect entry vs the next,
-# then the last intsect entry vs every existing engine (plus the runner-up
-# vs every existing engine when there is more than one intsect entry).
+# Every entry is a PATH to a Linux engine binary readable from this Windows
+# master — absolute (Windows path, or a \\wsl.localhost\<distro>\... UNC path
+# into the WSL filesystem), or relative to this file's directory. Each listed
+# binary is deployed to every worker; the engine name in reports is the
+# binary's file name.
+#
+# Build the binaries in WSL yourself — see intsect-cpp/README.md →
+# "Running a home cluster" → "Building Linux engines in WSL" for the commands.
+# Special entries (latest, source, current, ref:...) are NOT supported here.
 intsect:
-  - current
-  # - ref:main
-  # - ref:9aab72b
+  - ..\engines-linux\intsect-cli-mychange
+  # - ..\engines-linux\intsect-cli-1.3
 existing_engines: []
-  # - /opt/engines/MzingaEngine
+  # - ..\engines-linux\MzingaEngine

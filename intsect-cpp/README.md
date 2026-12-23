@@ -117,8 +117,9 @@ unchanged — CI runs exactly that.
 
 `arena-master.py` at the repo root runs one match across Linux workers over SSH
 (stage 1 of `intsect-docs/DISTRIBUTED_ARENA_PLAN.md`): it checks the hosts in
-`hosts.txt`, builds the Linux bundle in WSL (release preset, incremental),
-deploys it with `scp`, launches one sliced arenant per worker
+`hosts.txt`, auto-builds the worker **arenant** from the working tree in WSL
+(release preset, incremental), deploys it together with the engines listed in
+the engines file via `scp`, launches one sliced arenant per worker
 (`--slice i/n --format jsonl`), aggregates the streamed game lines live, and
 writes a merged RESULTS-block-style report with score %, draws, errors and LOS
 per pairing. One-time worker setup: `intsect-docs/DISTRIBUTED_ARENA_WORKER_SETUP.md`.
@@ -131,15 +132,52 @@ python arena-master.py --hosts hosts.txt --engines-file engines/cluster-engines.
 
 - `hosts.txt`: one worker per line (`host` or `user@host`); unreachable hosts are
   skipped with a warning.
-- `engines/cluster-engines.yaml`: `current` (working-tree build), `ref:<git-ref>`
-  (engine built from a commit/branch, cached in `bundles/`), or an absolute
-  worker-side path for external engines.
+- Engines file: **the same format as the normal arenant engines file** — `intsect:`
+  and `existing_engines:` lists, same faceoff rules. Every entry is a **path to a
+  Linux engine binary readable from this Windows master**: absolute (Windows path,
+  or a `\\wsl.localhost\<distro>\...` UNC path into the WSL filesystem), or relative
+  to the engines file's directory (the arenant's resolution rule). Every listed
+  binary is deployed to every worker. Special entries (`latest`, `source`,
+  `current`, `ref:...`) are not supported — build the engine in WSL and point at
+  the binary (commands below). Engine name in reports = the binary's file name.
 - Results: `cluster_results.txt` (merged report). No state is kept between
   runs — a failed or incomplete run is simply recomputed in full on the next
   run (owner decision 2026-12-24).
 - Requirements on the master: Python 3, the Windows OpenSSH client, and WSL with
-  `clang++`, `ninja`, `cmake` for the bundle build. Workers need only `sshd`
-  (SSH key auth, home LAN only).
+  `clang++`, `ninja`, `cmake` (used to auto-build the worker arenant). Workers
+  need only `sshd` (SSH key auth, home LAN only).
+
+### Building Linux engines in WSL (manual, owner decision 2026-12-24)
+
+The engines under test are built by you in WSL and referenced by path in the
+engines file. From Windows Git Bash (adjust paths to your checkout):
+
+```bash
+# 1. Sync the source into the WSL filesystem (builds there are much faster
+#    than in /mnt/c). Re-run after source changes; incremental builds no-op.
+tar -czf - --exclude=intsect-cpp/build -C /c/Intsect/Intsect.jl intsect-cpp \
+  | wsl -e bash -c 'mkdir -p ~/arena-src && tar -xzf - -C ~/arena-src'
+
+# 2. Build a Linux engine (release preset — matches are release-only):
+wsl -e bash -c 'cd ~/arena-src/intsect-cpp && cmake --preset release \
+  && cmake --build --preset release --target intsect-cli'
+
+# 3. Put the binary somewhere Windows-readable and point the engines file at
+#    it. Either copy it out:
+mkdir -p /c/Intsect/Intsect.jl/engines-linux   # gitignored
+wsl -e cp ~/arena-src/intsect-cpp/build/release/intsect-cli/intsect-cli \
+  /mnt/c/Intsect/Intsect.jl/engines-linux/intsect-cli-mychange
+# ...or reference it in place via its UNC path, no copying:
+#   \\wsl.localhost\<distro>\home\<user>\arena-src\intsect-cpp\build\release\intsect-cli\intsect-cli
+
+# For an older version, check out the ref in WSL first, then same build:
+wsl -e bash -c 'git clone /mnt/c/Intsect/Intsect.jl ~/arena-old \
+  && cd ~/arena-old && git checkout <ref> && cd intsect-cpp \
+  && cmake --preset release && cmake --build --preset release --target intsect-cli'
+```
+
+The worker arenant needs no manual build — the master auto-builds it from the
+working tree on every run (so workers always have `--slice`/`--format jsonl`).
 
 ## Phase summaries
 
