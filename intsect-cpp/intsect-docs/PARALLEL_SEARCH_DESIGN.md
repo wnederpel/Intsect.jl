@@ -319,7 +319,7 @@ Tasks:
    reject invalid values and log the resolved count once at startup.
 3. Link `Threads::Threads` through the engine target.
 4. Add quote-aware engine-entry parsing into the existing `EngineSpec.cmd` vector.
-5. Test quoted paths, arguments, malformed quotes, relative paths, `latest`, and `intsect <folder>`.
+5. Test quoted paths, arguments, malformed quotes, relative paths and `latest`. Ignore `intsect <folder>` (it's functionality can be removed).
 6. Use `--threads 3` for supported fresh Intsect entries in normal and generated CI YAML. Add a
    fresh-binary example to the normal configuration; leave unsupported older/external binaries
    unchanged.
@@ -462,6 +462,10 @@ These are design options, not hidden v1 scope:
    only if measurements beyond 8–16 threads justify them.
 7. **Automated strength inference**: SPRT or confidence-interval tooling can be added later if the
    owner wants automatic statistical judgments instead of reviewing raw arenant results.
+8. **threads voting on the best move**: Let each thread vote on what it thinks is the best move based on sore,
+  depth, and distance from worst score (compared to other threads).
+
+Once finished with the work, add some notes on how to implement 1, 3, 5 and 8.
 
 ## 8. Research context
 
