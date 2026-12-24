@@ -6,3 +6,9 @@ reference/
 precompile_temp.jl
 intsect_exe/
 arenant_results.txt
+# Distributed arena runtime artifacts (arena-master.py)
+bundles/
+logs/
+perft_cache.json
+cluster_results.txt
+engines-linux/

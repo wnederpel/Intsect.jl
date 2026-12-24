@@ -1,0 +1,9 @@
+# Distributed arena worker hosts (DISTRIBUTED_ARENA_PLAN.md, D1/D2).
+# One host per line: "host" or "user@host". Blank lines and #-comments are
+# ignored. Unreachable hosts are skipped with a warning; stage 1 requires
+# Linux workers (see intsect-cpp/intsect-docs/DISTRIBUTED_ARENA_WORKER_SETUP.md).
+#
+# Examples:
+# 192.168.1.101
+# wolf@192.168.1.102
+# arena-box.lan

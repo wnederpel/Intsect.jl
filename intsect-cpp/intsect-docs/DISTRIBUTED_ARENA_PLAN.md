@@ -1,10 +1,34 @@
 # Distributed Arena — Master/Worker Home Cluster
 
-Status: **plan (no code changed yet)** — work item for a future session.
-Branch: `vibe/distributed-arena`, branched from `main` — this branch adds only
-this document. The implementation depends on the parallel arenant `--jobs` from
-`vibe/parallel-arena-4-threads`: branch from there (or from `main` once it
-merges) when picking up this work item.
+Status: **stage 1 implemented (2026-12-23, simplified 2026-12-24), integration
+testing on the real home machines remaining** — work branch
+`vibe/distributed-arena-impl` (branched from `main`, which already has the
+parallel arenant `--jobs`).
+
+Implemented:
+- Arenant `--format text|jsonl` and `--slice I/N` (§7.1) with unit tests;
+  default invocation verified unchanged against `main` (sequential output
+  byte-identical; parallel identical modulo pre-existing completion-order
+  nondeterminism). Commit `5ea08b7`.
+- Master orchestrator `arena-master.py` (§7.2) at the repo root — script
+  content reviewed with the owner; the desktop approval flow blocked the
+  agent's write attempts (no confirmation prompt ever surfaced), so the file
+  was saved from the reviewed chat copy. Syntax-checked (AST parse), not yet
+  run against real workers.
+- `hosts.txt` and `engines/cluster-engines.yaml` templates, `.gitignore` entries
+  for runtime artifacts, README section "Running a home cluster" (incl. the
+  manual WSL engine-build commands), `DISTRIBUTED_ARENA_WORKER_SETUP.md`
+  (§7.4/§7.6).
+- Simplifications by owner decision 2026-12-24 (recorded in §6): cross-run dedup
+  removed; engines file takes plain paths only (`current`/`ref:` removed, owner
+  builds Linux engines manually in WSL); the master auto-builds only the worker
+  arenant. Commits `d9e74b8`, `<this commit>`.
+
+Remaining acceptance (§8): run on the real home machines — dead host skipped,
+live checkpoints, final report equals the streamed lines, killed worker yields
+an incomplete-slice report; a failed run is recomputed in full (no cross-run
+dedup, owner decision 2026-12-24).
+
 Date: 2026-12-23. Owner: Wolf. Owner rulings recorded 2026-12-23 (§6).
 
 ## 1. Goal (owner's vision, paraphrased)
@@ -79,9 +103,10 @@ Flow per arena run:
 6. Master parses the stream live: aggregate per pairing, print a checkpoint every
    `jobs * 5` completed games (ruling O1), and at the end write the merged report plus a
    list of incomplete slices (workers that died mid-run).
-7. Game identity for dedup on re-run: (engine pairing, position index, rep, color
-   assignment). JSONL line order is completion order — nondeterministic under `--jobs > 1`;
-   consumers must key on game identity, never on line order.
+7. Game identity: (engine pairing, position index, rep, color assignment).
+   JSONL line order is completion order — nondeterministic under `--jobs > 1`;
+   consumers must key on game identity, never on line order. (Cross-run dedup
+   removed by owner decision 2026-12-24 — see §6.)
 
 ## 5. Design decisions (made with the owner — do not reopen without reason)
 
@@ -106,13 +131,16 @@ Flow per arena run:
   speed differences then bias all pairings equally and average out.
 - **D8. Fixed time limit per run** (e.g. 0.05 s), release builds only. Record a per-worker
   perft benchmark (nodes/sec) once per machine, for comparability context.
-- **D9. Old engine versions are shared as git tags/commits, not binaries.** The master
-  materializes and caches `bundles/<version>/<os>/` on demand; the released Windows .exe
-  files in `engines/` are convenience artifacts — equivalent Linux binaries build from the
-  same tags.
+- **D9. Old engine versions are shared as git tags/commits, not binaries.** ~~The master
+  materializes and caches `bundles/<version>/<os>/` on demand~~ → owner decision
+  2026-12-24 (§6): the master no longer builds engines at all; the owner builds Linux
+  engines manually in WSL (commands in the README) and points a normal-format engines
+  file at the binaries. The released Windows .exe files in `engines/` remain convenience
+  artifacts.
 - **D10. Failure model**: unreachable at start → skip with warning; dies mid-run → its
-  games are lost and reported as an incomplete slice; re-running fills gaps; dedup by game
-  identity.
+  games are lost and reported as an incomplete slice. ~~re-running fills gaps; dedup by
+  game identity~~ → removed by owner decision 2026-12-24 (§6): re-running recomputes
+  the full match.
 - **D11. Security**: home LAN only, SSH key auth, nothing exposed to the internet. The
   workers are generic home machines (owner requirement): no services beyond `sshd`, keep
   them patched.
@@ -135,6 +163,18 @@ Flow per arena run:
   as results come in.
 - **O6 → deferred by owner** (SPRT bounds not yet considered): report score %, draws,
   errors and LOS meanwhile; pick concrete bounds later.
+- **2026-12-24 → cross-run dedup removed** (owner, during stage-1 review): no
+  `.games.jsonl` sidecar, no state between runs; a failed or incomplete run is
+  recomputed in full. Simpler over gap-filling for now. This overrides the
+  "re-running fills gaps; dedup by game identity" part of D10 below.
+- **2026-12-24 → engines file takes plain paths only** (owner, stage-1 review):
+  `current`/`ref:` entries removed from `arena-master.py`. The owner builds Linux
+  engines manually in WSL (commands documented in the README) and points a
+  normal-format engines file at the binaries; every listed binary is deployed to
+  every worker. The master auto-builds only the worker **arenant** from the
+  working tree (chosen over an `--arenant-path` flag so workers always have
+  `--slice`/`--format jsonl`). Overrides D9's master-materializes-refs and
+  narrows O4's bundle to the arenant.
 
 ## 7. Implementation plan (file by file) — the work item
 
@@ -161,8 +201,8 @@ Flow per arena run:
      with `--slice i/n`; live JSONL parsing of stdout; checkpoint every `jobs * 5` games
      (O1); final merged report as .txt in the current RESULTS-block style with score %,
      draws, errors, LOS per pairing (SPRT bounds deferred, O6); incomplete-slice
-     reporting; dedup by game identity; persistence per O5 (appended results .txt +
-     console log as results arrive).
+     reporting; persistence per O5 (appended results .txt +
+     console log as results arrive; no state between runs, owner decision 2026-12-24).
    - Use `subprocess` with the Windows built-in `ssh`/`scp` (`BatchMode=yes`,
      `ConnectTimeout=5`).
 3. **Bundle layout**: `<bundle path>/` containing `intsect-cli`,
@@ -184,7 +224,8 @@ Flow per arena run:
 - Integration on the real home machines (owner): a dead host in hosts.txt is skipped with
   a warning; checkpoints appear live during the run; the final report equals the sum of
   the streamed game lines; killing a worker mid-run yields an incomplete-slice report;
-  re-running dedups games.
+  re-running recomputes the full match (cross-run dedup removed by owner decision
+  2026-12-24).
 - Performance sanity: total wall time ≈ the slowest worker's slice time (plus deploy),
   not the sum of all slices.
 

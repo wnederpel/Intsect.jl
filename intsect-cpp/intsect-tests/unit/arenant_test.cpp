@@ -5,6 +5,7 @@
 #include "intsect_arenant/arenant.hpp"
 
 #include <atomic>
+#include <cctype>
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <fstream>
@@ -154,6 +155,142 @@ TEST_CASE("format_seconds prints Float64 like Julia") {
     CHECK(format_seconds(1.0) == "1.0");
     CHECK(format_seconds(0.1) == "0.1");
     CHECK(format_seconds(2.5) == "2.5");
+}
+
+TEST_CASE("parse_slice_spec accepts I/N with 0 <= I < N") {
+    int i = -1, n = -1;
+    CHECK(parse_slice_spec("0/1", i, n));
+    CHECK(i == 0);
+    CHECK(n == 1);
+    CHECK(parse_slice_spec("2/3", i, n));
+    CHECK(i == 2);
+    CHECK(n == 3);
+    CHECK(parse_slice_spec("10/100", i, n));
+    CHECK(i == 10);
+    CHECK(n == 100);
+}
+
+TEST_CASE("parse_slice_spec rejects malformed input") {
+    int i = 7, n = 7; // unchanged on failure
+    CHECK(!parse_slice_spec("1", i, n));
+    CHECK(!parse_slice_spec("1/", i, n));
+    CHECK(!parse_slice_spec("/2", i, n));
+    CHECK(!parse_slice_spec("a/b", i, n));
+    CHECK(!parse_slice_spec("1/2/3", i, n));
+    CHECK(!parse_slice_spec("-1/2", i, n));
+    CHECK(!parse_slice_spec("0/0", i, n));
+    CHECK(!parse_slice_spec("3/2", i, n)); // I must be < N
+    CHECK(!parse_slice_spec("2/2", i, n));
+    CHECK(!parse_slice_spec("1.5/2", i, n));
+    CHECK(i == 7);
+    CHECK(n == 7);
+}
+
+TEST_CASE("select_slice_indices picks the strided subset") {
+    const std::vector<size_t> all{0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+    const std::vector<size_t> s0{0, 3, 6, 9};
+    const std::vector<size_t> s1{1, 4, 7};
+    const std::vector<size_t> s2{2, 5, 8};
+    const std::vector<size_t> t0{0, 2};
+    const std::vector<size_t> t1{1};
+    CHECK(select_slice_indices(10, 0, 1) == all);
+    CHECK(select_slice_indices(10, 0, 3) == s0);
+    CHECK(select_slice_indices(10, 1, 3) == s1);
+    CHECK(select_slice_indices(10, 2, 3) == s2);
+    CHECK(select_slice_indices(3, 0, 2) == t0);
+    CHECK(select_slice_indices(3, 1, 2) == t1);
+    // a slice with no positions in range selects nothing
+    CHECK(select_slice_indices(3, 5, 10).empty());
+    CHECK(select_slice_indices(0, 0, 1).empty());
+    // the slices partition the full list
+    const auto a = select_slice_indices(7, 0, 3);
+    const auto b = select_slice_indices(7, 1, 3);
+    const auto c = select_slice_indices(7, 2, 3);
+    CHECK(a.size() + b.size() + c.size() == 7);
+}
+
+TEST_CASE("build_game_tasks_for keeps global position indices") {
+    const std::vector<size_t> selected{2, 5};
+    const auto tasks = build_game_tasks_for(selected, 2);
+    REQUIRE(tasks.size() == 8);
+    // position-major over the selected list, then rep, then colors
+    CHECK(tasks[0].position_index == 2);
+    CHECK(tasks[0].rep == 0);
+    CHECK(tasks[0].engine1_is_white);
+    CHECK(tasks[1].position_index == 2);
+    CHECK(tasks[1].rep == 0);
+    CHECK(!tasks[1].engine1_is_white);
+    CHECK(tasks[2].position_index == 2);
+    CHECK(tasks[2].rep == 1);
+    CHECK(tasks[4].position_index == 5);
+    CHECK(tasks[4].rep == 0);
+    CHECK(tasks[7].position_index == 5);
+    CHECK(tasks[7].rep == 1);
+    CHECK(!tasks[7].engine1_is_white);
+    CHECK(build_game_tasks_for(selected, 0).empty());
+    CHECK(build_game_tasks_for({}, 2).empty());
+    // build_game_tasks(n, reps) is the identity slice
+    const std::vector<size_t> identity{0, 1};
+    CHECK(build_game_tasks(2, 1) == build_game_tasks_for(identity, 1));
+}
+
+TEST_CASE("json_escape escapes quotes, backslashes, and control characters") {
+    CHECK(json_escape("plain") == "plain");
+    CHECK(json_escape("a\"b") == "a\\\"b");
+    CHECK(json_escape("a\\b") == "a\\\\b");
+    CHECK(json_escape("line\nbreak") == "line\\nbreak");
+    CHECK(json_escape("tab\there") == "tab\\there");
+    CHECK(json_escape(std::string(1, '\x01')) == "\\u0001");
+}
+
+TEST_CASE("format_jsonl_game formats a fixed-field-order line") {
+    JsonlGameRecord rec;
+    rec.ts = "2026-12-23T10:15:30Z";
+    rec.engine1 = "intsect-cli-1.3";
+    rec.engine2 = "Mzinga";
+    rec.position_index = 42;
+    rec.rep = 1;
+    rec.engine1_is_white = false;
+    rec.ok = true;
+    rec.victor = "black";
+    rec.plies = 87;
+    CHECK(format_jsonl_game(rec) ==
+          "{\"ts\":\"2026-12-23T10:15:30Z\",\"engine1\":\"intsect-cli-1.3\","
+          "\"engine2\":\"Mzinga\",\"position_index\":42,\"rep\":1,"
+          "\"engine1_is_white\":false,\"ok\":true,\"victor\":\"black\",\"plies\":87,"
+          "\"error\":\"\"}");
+
+    JsonlGameRecord bad;
+    bad.ts = "2026-12-23T10:15:31Z";
+    bad.engine1 = "a\"b";
+    bad.engine2 = "c";
+    bad.position_index = 0;
+    bad.rep = 0;
+    bad.engine1_is_white = true;
+    bad.ok = false;
+    bad.victor = "none";
+    bad.plies = 3;
+    bad.error = "boom\nwith newline";
+    CHECK(format_jsonl_game(bad) ==
+          "{\"ts\":\"2026-12-23T10:15:31Z\",\"engine1\":\"a\\\"b\",\"engine2\":\"c\","
+          "\"position_index\":0,\"rep\":0,\"engine1_is_white\":true,\"ok\":false,"
+          "\"victor\":\"none\",\"plies\":3,\"error\":\"boom\\nwith newline\"}");
+}
+
+TEST_CASE("iso8601_now_utc returns a UTC timestamp of the expected shape") {
+    const std::string ts = iso8601_now_utc();
+    REQUIRE(ts.size() == 20);
+    CHECK(ts[4] == '-');
+    CHECK(ts[7] == '-');
+    CHECK(ts[10] == 'T');
+    CHECK(ts[13] == ':');
+    CHECK(ts[16] == ':');
+    CHECK(ts[19] == 'Z');
+    for (size_t pos = 0; pos < ts.size(); ++pos) {
+        if (pos == 4 || pos == 7 || pos == 10 || pos == 13 || pos == 16 || pos == 19)
+            continue; // separators, checked above
+        CHECK(std::isdigit(static_cast<unsigned char>(ts[pos])) != 0);
+    }
 }
 
 TEST_CASE("build_game_tasks enumerates position x rep x colors in sequential order") {
