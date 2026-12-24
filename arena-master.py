@@ -448,6 +448,15 @@ def deploy(staging: Path, worker: Worker) -> None:
     )
     if r.returncode != 0:
         raise RuntimeError(f"scp to {worker.host} failed: {r.stderr.strip()}")
+    # scp from Windows does not preserve the execute bit (Windows has none to
+    # send), so the deployed binaries would not be runnable. Set it explicitly.
+    r = ssh_run(
+        worker.host,
+        f"chmod +x {worker.dir}/intsect-arenant {worker.dir}/engines/*",
+        timeout=30,
+    )
+    if r.returncode != 0:
+        raise RuntimeError(f"chmod on {worker.host} failed: {r.stderr.strip()}")
 
 
 # ---------------------------------------------------------------------------
