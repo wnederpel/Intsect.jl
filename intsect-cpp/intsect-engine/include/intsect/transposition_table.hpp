@@ -18,6 +18,13 @@ inline constexpr u8 PV_BITS = 1;
 
 enum class Bound : u8 { EXACT, LOWER_BOUND, UPPER_BOUND };
 
+// Computes the 16-bit verification key from a 64-bit zobrist hash.
+// XOR-folds all bits so the middle bits (unused by the power-of-2 cluster index)
+// still contribute to collision detection.
+[[nodiscard]] inline constexpr u16 tt_key_from_hash(u64 hash) noexcept {
+    return u16(hash >> 48) ^ u16(hash >> 24) ^ u16(hash);
+}
+
 struct TTData {
     Action action;
     u16 key;
@@ -59,8 +66,20 @@ struct TTEntry {
     inline void overwrite_if_better(TTData new_data, u8 curr_generation) {
         if (is_empty()) {
             overwrite(new_data);
-        } else if (new_data.bound == Bound::EXACT | key != new_data.key |
-                   new_data.depth + new_data.pv * 2 > depth | relative_age(curr_generation)) {
+            return;
+        }
+        if (key != new_data.key) {
+            overwrite(new_data);
+            return;
+        }
+        // Score-based replacement: prefer EXACT bound, deeper search, PV nodes, newer entries.
+        // Aging penalty ensures stale entries from previous searches are eventually replaced.
+        const int new_score = (new_data.bound == Bound::EXACT ? 1000 : 0) +
+                              static_cast<int>(new_data.depth) * 4 + (new_data.pv ? 8 : 0);
+        const int old_score = (expand().bound == Bound::EXACT ? 1000 : 0) +
+                              static_cast<int>(depth) * 4 + (expand().pv ? 8 : 0) -
+                              relative_age(curr_generation) * 2;
+        if (new_score >= old_score) {
             overwrite(new_data);
         }
     }
@@ -138,7 +157,7 @@ struct TranspositionTable {
     }
 
     ProbeResult probe(u64 hash) {
-        u16 top_hash = u16(hash >> (64 - 16));
+        const u16 top_hash = tt_key_from_hash(hash);
         const usize index = hash % table.size();
         TTCluster& cluster = table[index];
         // If we find the exact match just return that
