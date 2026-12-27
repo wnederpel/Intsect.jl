@@ -17,7 +17,7 @@ TEST_CASE("Transposition table probe returns writable entries and tracks occupan
     CHECK_FALSE(miss.hit);
     miss.entry.overwrite(TTData{
         .action = Action::make_pass(),
-        .key = tt_key_from_hash(hash),
+        .key = u16(hash >> 48),
         .score = 42,
         .depth = 4,
         .generation = 0,
@@ -51,7 +51,7 @@ TEST_CASE("Transposition table stores and probes depth-0 entries") {
     REQUIRE_FALSE(miss.hit);
     miss.entry.overwrite(TTData{
         .action = Action::make_pass(),
-        .key = tt_key_from_hash(hash),
+        .key = u16(hash >> 48),
         .score = 42,
         .depth = 0,
         .generation = 0,
