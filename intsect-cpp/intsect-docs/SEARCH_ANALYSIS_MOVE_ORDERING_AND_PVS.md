@@ -2,7 +2,7 @@
 
 > Date: 2026-12-27
 > Author: Vibe (async engineering agent)
-> Status: Reference document — no code changes recommended yet
+> Status: TT fixes applied. Remaining items are algorithmic improvements pending implementation.
 
 ---
 
@@ -222,105 +222,56 @@ Measured fullness after a 2-second search: **11.8 permille (1.18% full)**.
 
 The TT is 512MB with ~16.7M clusters × 3 entries = ~50M entry capacity. A typical search uses barely 1% of this. **Increasing TT size would provide zero benefit** — capacity is not the bottleneck.
 
-### Issue A: Replacement Scheme Bug (`|` instead of `||`)
+### ~~Issue A: Replacement Scheme Bug~~ — FIXED
 
-**File:** `intsect-engine/include/intsect/transposition_table.hpp`, line 62-63
+The `overwrite_if_better` function used `|` (bitwise OR) instead of `||` (logical OR), causing `relative_age()` to be treated as a truthy int — any entry from a previous generation was unconditionally overwritten. **Fixed** with a score-based replacement scheme that prefers EXACT bound > deeper depth > PV nodes > newer entries, with an aging penalty for stale entries.
 
-```cpp
-// CURRENT (buggy):
-} else if (new_data.bound == Bound::EXACT | key != new_data.key |
-           new_data.depth + new_data.pv * 2 > depth | relative_age(curr_generation)) {
-    overwrite(new_data);
-}
-```
+### ~~Issue B: No Bound-Type Preference~~ — FIXED
 
-The `|` is **bitwise OR**, not logical OR (`||`). The critical problem is `relative_age(curr_generation)` — it returns an `int` (generation difference). In a boolean context, **any non-zero value is truthy**. This means:
+Addressed as part of the Issue A fix — the new scoring scheme weights EXACT entries at 1000 points vs 0 for bound entries.
 
-> **Any entry from a previous generation is ALWAYS overwritten**, regardless of depth or bound quality.
+### ~~Issue C: Hash — 24 Unused Middle Bits~~ — FIXED
 
-Since `TT.new_search()` increments the generation on each `get_best_action()` call, all entries from previous moves are treated as immediately replaceable. Within a single search the generation is constant, so this primarily affects move-to-move persistence in games.
-
-**Additionally:** `|` evaluates all operands (no short-circuit), so `relative_age()` is always called even when unnecessary.
-
-**Fix:** Rewrite with a proper replacement scoring scheme:
-```cpp
-inline void overwrite_if_better(TTData new_data, u8 curr_generation) {
-    if (is_empty()) { overwrite(new_data); return; }
-    if (key != new_data.key) { overwrite(new_data); return; }  // collision: always replace
-    
-    // Score-based replacement: prefer exact > deep > recent
-    int new_score = (new_data.bound == Bound::EXACT ? 1000 : 0)
-                  + new_data.depth * 4 + (new_data.pv ? 8 : 0);
-    int old_score = (bound == Bound::EXACT ? 1000 : 0)
-                  + depth * 4 + (pv ? 8 : 0)
-                  - relative_age(curr_generation) * 2;  // aging penalty
-    if (new_score >= old_score) { overwrite(new_data); }
-}
-```
-
-### Issue B: No Bound-Type Preference
-
-The current scheme doesn't prefer keeping `EXACT` entries over `LOWER_BOUND`/`UPPER_BOUND`. Exact entries are strictly more valuable — they can be used for direct cutoffs without causing re-searches. Most strong engines (Stockfish, etc.) heavily weight exact entries in replacement decisions.
-
-### Issue C: Hash — 24 Unused Middle Bits (Minor)
-
-The TT uses:
-- **Index:** `hash % table.size()` → low 24 bits (table size is 2²⁴ = 16,777,216)
-- **Key:** `u16(hash >> 48)` → top 16 bits
-- **Unused:** bits 24–47 (24 bits completely ignored)
-
-These middle bits could be XOR-folded into the key to reduce collision probability:
-```cpp
-// Current:
-u16 top_hash = u16(hash >> (64 - 16));
-// Improved:
-u16 top_hash = u16(hash >> 48) ^ u16(hash >> 24) ^ u16(hash);
-```
-
-This is a **minor** optimization — with 16-bit keys and 3-entry clusters, collision rates are already acceptable. Low priority.
+Added `tt_key_from_hash()` helper that XOR-folds all 64 hash bits into the 16-bit key: `u16(hash >> 48) ^ u16(hash >> 24) ^ u16(hash)`. Previously bits 24–47 were unused. Updated all call sites (`probe()`, `search.cpp`, tests) to use the helper.
 
 ### Hashing Quality: Generally Fine
 
-The zobrist hashing uses `split_mix64` with deterministic seeds:
-```cpp
-const u64 seed = shifted_tile + safe_height * 36 + loc * 36 * 7;
-return split_mix64(seed);
-```
-
-`split_mix64` has good avalanche properties. The incremental XOR updates during `do_action`/`undo` are correct. No changes needed here.
+The zobrist hashing uses `split_mix64` with deterministic seeds. `split_mix64` has good avalanche properties. The incremental XOR updates during `do_action`/`undo` are correct. No changes needed here.
 
 ---
 
 ## 4. Recommendations
 
-### Priority Order
+### Completed
 
-1. **Fix TT replacement scheme bug** (`|` → proper scoring) — High impact, low effort. Entries from previous moves are currently discarded too aggressively.
+- ✅ **TT replacement scheme fix** — score-based replacement (EXACT > depth > PV > recency)
+- ✅ **TT hash key improvement** — XOR-fold all 64 bits into 16-bit key via `tt_key_from_hash()`
 
-2. **PVS null-window search** — Highest algorithmic impact, directly addresses the 15–27% of cutoffs at index 1+. The single biggest search improvement available.
+### Remaining Work (Priority Order)
 
-3. **History heuristic** — Low effort, pushes more cutoffs to index 0 by providing better ordering beyond just TT + killers.
+1. **PVS null-window search** — Highest algorithmic impact, directly addresses the 15–27% of cutoffs at index 1+. The single biggest search improvement available. **Effort: Moderate.**
 
-4. **Late Move Reductions (LMR)** — Low effort, addresses the long tail of late-move cutoffs visible in the instrumentation.
+2. **History heuristic** — Low effort, pushes more cutoffs to index 0 by providing better ordering beyond just TT + killers. **Effort: Low.**
 
-5. **Counter-move heuristic** — Low effort, potentially effective given Hive's strong move dependencies.
+3. **Late Move Reductions (LMR)** — Low effort, addresses the long tail of late-move cutoffs visible in the instrumentation. **Effort: Low.**
 
-6. **Futility pruning / Razoring** — Low effort, covers the shallow-depth range where null-move doesn't apply.
+4. **Counter-move heuristic** — Low effort, potentially effective given Hive's strong move dependencies. **Effort: Low.**
 
-7. **Internal Iterative Deepening (IID)** — Moderate effort, helps at PV nodes without TT coverage.
+5. **Futility pruning / Razoring** — Low effort, covers the shallow-depth range where null-move doesn't apply. **Effort: Low.**
 
-8. **Singular extensions** — High effort, lower priority. Consider only after the above are implemented and measured.
+6. **Internal Iterative Deepening (IID)** — Moderate effort, helps at PV nodes without TT coverage. **Effort: Moderate.**
+
+7. **Singular extensions** — High effort, lower priority. Consider only after the above are implemented and measured. **Effort: High.**
 
 ### Suggested Implementation Sequence
 
 ```
-Step 1: Fix TT replacement scheme       (bug fix, low effort, immediate benefit)
-Step 2: PVS null-window search          (biggest algorithmic win, moderate effort)
-Step 3: Measure with instrumented build (validate improvement)
-Step 4: History heuristic               (quick win, low effort)
-Step 5: LMR                             (addresses long tail)
-Step 6: Counter-move heuristic          (Hive-specific benefit)
-Step 7: Measure again, then consider IID/futility
+Step 1: PVS null-window search          (biggest algorithmic win, moderate effort)
+Step 2: Measure with instrumented build (validate improvement)
+Step 3: History heuristic               (quick win, low effort)
+Step 4: LMR                             (addresses long tail)
+Step 5: Counter-move heuristic          (Hive-specific benefit)
+Step 6: Measure again, then consider IID/futility
 ```
 
 ### Measurement Approach
