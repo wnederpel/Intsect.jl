@@ -100,45 +100,6 @@ Action timed_iterative_deepening(Board& board, float time_limit_s, Transposition
     return iterative_deepening(board, safe_time_limit_s, TT);
 }
 
-// Instrumentation for move ordering analysis.
-struct SearchStats {
-    std::array<u64, 64> cutoff_histogram{};
-    u64 total_cutoffs = 0;
-    u64 total_nodes = 0;
-    u64 tt_hits = 0;
-    u64 tt_probes = 0;
-    u64 null_move_attempts = 0;
-    u64 null_move_cutoffs = 0;
-
-    void record_cutoff(usize move_index) {
-        total_cutoffs++;
-        if (move_index < cutoff_histogram.size()) {
-            cutoff_histogram[move_index]++;
-        }
-    }
-
-    void print() const {
-        SPDLOG_INFO("=== Move Ordering Statistics ===");
-        SPDLOG_INFO("Total nodes searched: {}", total_nodes);
-        SPDLOG_INFO("Total beta cutoffs: {}", total_cutoffs);
-        if (tt_probes > 0) {
-            SPDLOG_INFO("TT hit rate: {}/{} ({:.1f}%)", tt_hits, tt_probes,
-                        100.0 * static_cast<double>(tt_hits) / static_cast<double>(tt_probes));
-        }
-        if (total_cutoffs > 0) {
-            u64 weighted_sum = 0;
-            for (usize i = 0; i < cutoff_histogram.size(); ++i) {
-                weighted_sum += i * cutoff_histogram[i];
-            }
-            SPDLOG_INFO("Avg cutoff index: {:.3f} | idx0: {:.1f}%",
-                        static_cast<double>(weighted_sum) / static_cast<double>(total_cutoffs),
-                        100.0 * static_cast<double>(cutoff_histogram[0]) /
-                            static_cast<double>(total_cutoffs));
-        }
-        SPDLOG_INFO("=================================");
-    }
-};
-
 struct MinimaxSharedData {
     std::chrono::steady_clock::time_point deadline;
     std::vector<std::array<Action, VALID_BUFFER_SIZE>> action_buffers;
@@ -148,7 +109,6 @@ struct MinimaxSharedData {
     Action root_second_best;
 
     bool times_up = false;
-    SearchStats stats;
 };
 
 struct MinimaxData {
@@ -265,14 +225,11 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         }
     }
 
-    shared_data.stats.total_nodes++;
     u64 curr_hash = board.full_hash();
-    shared_data.stats.tt_probes++;
     ProbeResult res = shared_data.TT.probe(curr_hash);
     Action TTaction = Action();
     // if the hash was not found we don't care, but we can overwrite at the end of the function
     if (res.hit) {
-        shared_data.stats.tt_hits++;
         TTaction = res.data.action;
         // Mate scores are stored relative to the root, convert to this node's perspective
         const Value tt_score = mate_score_from_tt(res.data.score, d.search_depth);
@@ -368,19 +325,6 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
             prioritize_action(killer);
         }
     }
-    // EXPERIMENTAL: Also try killers from 2 plies ago (same side to move).
-    // This was present in the legacy Julia code but lost in the C++ port.
-    // Stockfish does NOT use this — it uses continuation history instead.
-    // Measured on 5 starting positions at 2s/move: 0.1–4.3% fewer nodes,
-    // lower average cutoff index in all positions. Slight but consistent win.
-    // TODO: Revisit — either keep, replace with proper continuation history,
-    // or revert if arenant testing shows no strength improvement.
-    if (!d.is_pv && d.search_depth >= 2 &&
-        d.search_depth - 2 < shared_data.killers.moves.size()) {
-        for (Action killer : shared_data.killers.moves[d.search_depth - 2]) {
-            prioritize_action(killer);
-        }
-    }
 
     bool first_searched_action = true;
     for (usize action_i = 0; action_i < action_count; action_i++) {
@@ -438,7 +382,6 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         }
 
         if (d.beta <= d.alpha) {
-            shared_data.stats.record_cutoff(action_i);
             if (!d.is_pv) {
                 shared_data.killers.store(d.search_depth, action);
             }
@@ -493,7 +436,6 @@ Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable&
         .TT = TT,
         .killers = {},
         .root_second_best = Action(),
-        .stats = {},
     };
 
     MinimaxOutput output;
@@ -591,7 +533,6 @@ Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable&
             time_limit_s);
     SPDLOG_INFO("best action = {}", move_string_from_action(board, best_action));
     SPDLOG_INFO("transposition table fullness: {:.3f} permille", TT.fullness_permille());
-    shared_data.stats.print();
     return best_action;
 }
 
