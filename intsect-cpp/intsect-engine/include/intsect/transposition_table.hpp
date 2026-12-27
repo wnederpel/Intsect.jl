@@ -59,20 +59,8 @@ struct TTEntry {
     inline void overwrite_if_better(TTData new_data, u8 curr_generation) {
         if (is_empty()) {
             overwrite(new_data);
-            return;
-        }
-        if (key != new_data.key) {
-            overwrite(new_data);
-            return;
-        }
-        // Score-based replacement: prefer EXACT bound, deeper search, PV nodes, newer entries.
-        // Aging penalty ensures stale entries from previous searches are eventually replaced.
-        const int new_score = (new_data.bound == Bound::EXACT ? 1000 : 0) +
-                              static_cast<int>(new_data.depth) * 4 + (new_data.pv ? 8 : 0);
-        const int old_score = (expand().bound == Bound::EXACT ? 1000 : 0) +
-                              static_cast<int>(depth) * 4 + (expand().pv ? 8 : 0) -
-                              relative_age(curr_generation) * 2;
-        if (new_score >= old_score) {
+        } else if ((new_data.bound == Bound::EXACT) || (key != new_data.key) ||
+                   (new_data.depth + new_data.pv * 2 > depth) || relative_age(curr_generation)) {
             overwrite(new_data);
         }
     }
