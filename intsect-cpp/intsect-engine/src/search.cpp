@@ -401,7 +401,7 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         res.entry.overwrite_if_better(
             TTData{
                 .action = best_action_this_lvl,
-                .key = tt_key_from_hash(curr_hash),
+                .key = u16(curr_hash >> (64 - 16)),
                 .score = mate_score_to_tt(score_this_lvl, d.search_depth),
                 .depth = u8(d.depth_to_go),
                 .generation = shared_data.TT.generation,

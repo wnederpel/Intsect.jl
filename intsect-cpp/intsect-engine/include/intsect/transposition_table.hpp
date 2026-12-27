@@ -18,13 +18,6 @@ inline constexpr u8 PV_BITS = 1;
 
 enum class Bound : u8 { EXACT, LOWER_BOUND, UPPER_BOUND };
 
-// Computes the 16-bit verification key from a 64-bit zobrist hash.
-// XOR-folds all bits so the middle bits (unused by the power-of-2 cluster index)
-// still contribute to collision detection.
-[[nodiscard]] inline constexpr u16 tt_key_from_hash(u64 hash) noexcept {
-    return u16(hash >> 48) ^ u16(hash >> 24) ^ u16(hash);
-}
-
 struct TTData {
     Action action;
     u16 key;
@@ -157,7 +150,7 @@ struct TranspositionTable {
     }
 
     ProbeResult probe(u64 hash) {
-        const u16 top_hash = tt_key_from_hash(hash);
+        u16 top_hash = u16(hash >> (64 - 16));
         const usize index = hash % table.size();
         TTCluster& cluster = table[index];
         // If we find the exact match just return that

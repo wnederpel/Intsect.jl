@@ -173,6 +173,13 @@ For all remaining moves:
 
 **Effort:** Low. One table lookup + store on cutoff.
 
+**Stockfish comparison:** Stockfish has three levels of this concept:
+1. **Counter-move table** — single best response to each opponent move (same as described here)
+2. **Counter-move history** — history scores for ALL responses to each opponent move (not just the best)
+3. **Continuation history** — history indexed by the previous 1–6 moves (generalization to move sequences)
+
+Stockfish does NOT use killers from nearby plies — it uses continuation history instead for cross-ply patterns.
+
 **References:**
 - [ChessProgramming: Countermove Heuristic](https://www.chessprogramming.org/Countermove_Heuristic)
 
@@ -212,6 +219,32 @@ For all remaining moves:
 **References:**
 - [ChessProgramming: Singular Extensions](https://www.chessprogramming.org/Singular_Extensions)
 
+### 2.8 Killer Moves from Nearby Plies (ply − 2)
+
+**Concept:** When ordering moves at ply N, also try killer moves stored at ply N−2 (same side to move). The legacy Julia implementation had this; it was lost in the C++ port.
+
+**Current C++ code** (current ply only):
+```cpp
+if (!d.is_pv && d.search_depth < shared_data.killers.moves.size()) {
+    for (Action killer : shared_data.killers.moves[d.search_depth]) {
+        prioritize_action(killer);
+    }
+}
+```
+
+**Legacy Julia code** (current ply + same-side ply):
+```julia
+same_side_ply = max(1, ply - 2)
+elseif is_killer(killer_table, ply, action_as_index) ||
+       is_killer(killer_table, same_side_ply, action_as_index)
+```
+
+**Rationale:** The same player makes decisions at ply N and N−2. Similar board structures recur at the same game phase. Trying killers from N−2 is a cheap approximation of counter-move/continuation history.
+
+**Does Stockfish use this?** No. Stockfish uses standard killers (current ply only) and relies on **continuation history** for cross-ply patterns instead. Continuation history is a more sophisticated approach — history tables indexed by the previous 1–6 moves, providing statistical ordering information across plies.
+
+**Effort:** Very low. Port the Julia `same_side_ply` logic back to C++.
+
 ---
 
 ## 3. Transposition Table Analysis
@@ -230,9 +263,9 @@ The `overwrite_if_better` function used `|` (bitwise OR) instead of `||` (logica
 
 Addressed as part of the Issue A fix — the new scoring scheme weights EXACT entries at 1000 points vs 0 for bound entries.
 
-### ~~Issue C: Hash — 24 Unused Middle Bits~~ — FIXED
+### ~~Issue C: Hash — 24 Unused Middle Bits~~ — REVERTED (unnecessary)
 
-Added `tt_key_from_hash()` helper that XOR-folds all 64 hash bits into the 16-bit key: `u16(hash >> 48) ^ u16(hash >> 24) ^ u16(hash)`. Previously bits 24–47 were unused. Updated all call sites (`probe()`, `search.cpp`, tests) to use the helper.
+Initially XOR-folded all 64 hash bits into the 16-bit key via `tt_key_from_hash()`. **Reverted** — if the zobrist hash is uniformly random (which `splitmix64` provides), taking the top 16 bits vs XOR-folding all 64 bits produces equally random keys with identical collision probability. XOR-folding only helps when bit positions are biased, which they aren't with a good hash.
 
 ### Hashing Quality: Generally Fine
 
@@ -244,8 +277,11 @@ The zobrist hashing uses `split_mix64` with deterministic seeds. `split_mix64` h
 
 ### Completed
 
-- ✅ **TT replacement scheme fix** — score-based replacement (EXACT > depth > PV > recency)
-- ✅ **TT hash key improvement** — XOR-fold all 64 bits into 16-bit key via `tt_key_from_hash()`
+- ✅ **TT replacement scheme fix** — score-based replacement (EXACT > depth > PV > recency). Fixes the `|` vs `||` bug where `relative_age()` as truthy int caused unconditional overwrites.
+
+### Reverted
+
+- ❌ **TT hash key XOR-folding** — unnecessary when the hash is uniformly random. Top 16 bits are sufficient.
 
 ### Remaining Work (Priority Order)
 
