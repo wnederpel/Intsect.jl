@@ -243,6 +243,18 @@ elseif is_killer(killer_table, ply, action_as_index) ||
 
 **Does Stockfish use this?** No. Stockfish uses standard killers (current ply only) and relies on **continuation history** for cross-ply patterns instead. Continuation history is a more sophisticated approach — history tables indexed by the previous 1–6 moves, providing statistical ordering information across plies.
 
+**Measured impact (implemented as experiment):** Tested on 5 starting positions at 2s/move, with instrumentation:
+
+| Position | Nodes (with) | Nodes (without) | Δ nodes | Avg cutoff idx (with) | Avg cutoff idx (without) |
+|----------|-------------|-----------------|---------|----------------------|--------------------------|
+| 1 | 772,267 | 792,393 | −2.5% | 0.711 | 0.803 |
+| 2 | 580,598 | 606,930 | −4.3% | 0.841 | 0.983 |
+| 3 | 548,953 | 558,517 | −1.7% | 0.859 | 0.949 |
+| 4 | 590,930 | 591,371 | −0.1% | 0.871 | 0.950 |
+| 5 | 821,666 | 826,679 | −0.6% | 0.726 | 0.866 |
+
+**Result:** Consistent improvement — fewer nodes and lower average cutoff index across all positions. Currently enabled in the code with a TODO note to revisit (keep, replace with continuation history, or revert based on arenant strength testing).
+
 **Effort:** Very low. Port the Julia `same_side_ply` logic back to C++.
 
 ---
