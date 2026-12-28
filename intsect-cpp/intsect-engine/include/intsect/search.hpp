@@ -1,12 +1,13 @@
 #include "intsect/board.hpp"
+#include "intsect/evaluate.hpp"
 #include "transposition_table.hpp"
 
+#include <algorithm>
 #include <cstddef>
 
 namespace intsect {
 
-// With the same-side lookup at search_depth - 2 (see minimax), each node effectively sees killers
-// from two plies, so 4 slots per ply gives up to 8 killer candidates per node.
+// Killer slots per ply. minimax only consults the killers stored at the current search_depth.
 inline constexpr std::size_t KILLERS_PER_PLY = 4;
 static_assert(KILLERS_PER_PLY > 0);
 
@@ -16,6 +17,19 @@ inline constexpr std::size_t MAX_Q_SEARCH_DEPTH = 1;
 [[nodiscard]] inline constexpr bool should_store_tt_result(
     int depth_to_go, std::size_t q_search_depth) noexcept {
     return depth_to_go != 0 || q_search_depth == 0;
+}
+
+struct AspirationConfig {
+    static constexpr Value start_spread = 400;
+    static constexpr int increase_numerator = 6;
+    static constexpr int increase_denominator = 2;
+};
+
+// Widen the root aspiration window after a fail-low/fail-high, saturating at MAX_SCORE.
+[[nodiscard]] inline constexpr Value next_aspiration_delta(Value delta) noexcept {
+    return Value(std::min(int(delta) * AspirationConfig::increase_numerator /
+                              AspirationConfig::increase_denominator,
+                          int(MAX_SCORE)));
 }
 
 struct SearchConstants {

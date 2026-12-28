@@ -72,3 +72,10 @@ TEST_CASE("TT storage policy includes normal and initial qsearch results only") 
     CHECK_FALSE(should_store_tt_result(0, 1));
     CHECK_FALSE(should_store_tt_result(0, 8));
 }
+
+TEST_CASE("aspiration delta grows gradually and saturates at MAX_SCORE") {
+    CHECK(next_aspiration_delta(AspirationConfig::start_spread) == 1200);
+    CHECK(next_aspiration_delta(1200) == 3600);
+    CHECK(next_aspiration_delta(20000) == MAX_SCORE);
+    CHECK(next_aspiration_delta(MAX_SCORE) == MAX_SCORE);
+}

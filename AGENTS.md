@@ -65,7 +65,7 @@ in starting_positions.txt.
 
 Running and inspecting while it runs:
 
-Full runs are long (CI allows 360 min for 400 games at 0.05 s) — start the arenant as a background process and poll its output instead of blocking a shell on it.
+Full runs are long (CI allows 360 min for up to 400 games at 0.025 s) — start the arenant as a background process and poll its output instead of blocking a shell on it.
 stdout progress per game: Position N, Starting from <UHP moves>, White: A vs Black: B, then === Game Over === + the full UHP game string + Winner: White (...) / Winner: Black (...) / Draw ... (or === Game aborted after 500 moves (forced draw) ===).
 A RESULTS checkpoint block is printed to stdout every 10 positions and a final block per faceoff; each block is also appended to --results-path (the file is truncated when the run starts, so you can tail it while running). Look for Games played: x/y, Positions played, Errors encountered: n, per-engine Wins: w / total (pct%), Draws, and the ERRORS LOG (e.g. Invalid action: '...' not present in valid actions). Failed games also print Warning: Position ..., Game ... to stderr.
 A high Errors encountered means broken games (illegal move, crash, protocol desync), not a strength signal — fix that first. Small/quick runs are smoke tests for crashes/illegal moves; for an actual strength comparison use more positions and a higher --time-limit.

@@ -1,8 +1,10 @@
 # Search Analysis: Move Ordering Instrumentation & PVS/NegaScout Gap Analysis
 
-> Date: 2026-12-27
+> Date: 2026-12-27 (corrected 2026-12-28)
 > Author: Vibe (async engineering agent)
-> Status: TT fixes applied. Remaining items are algorithmic improvements pending implementation.
+> Status: Analysis only. The TT replacement experiment described in section 3 was **reverted**
+> (commit `6051514`); the only TT change that remains is the `|` → `||` fix. The instrumentation
+> in the appendix was **not committed**. Algorithmic items in section 4 are pending implementation.
 
 ---
 
@@ -28,6 +30,10 @@ Instrumentation was added to `intsect-engine/src/search.cpp` via a `SearchStats`
 - **Total nodes searched** and **total beta cutoffs**
 
 The instrumented binary was run on positions from `starting_positions.txt` (1000 ten-ply UHP positions) at various time limits (1s, 2s, 5s, 10s).
+
+> The instrumentation was a local experiment and is not in the committed `search.cpp`; re-add it
+> (see the appendix) before repeating these measurements. The sample is small (5 positions), so
+> treat the numbers below as indicative, not as a baseline.
 
 ### Results Summary
 
@@ -67,9 +73,9 @@ Total nodes: 3,558,532 | Total cutoffs: 1,887,792
 
 1. **Ordering quality is stable across depths** — the ~80% first-move cutoff rate holds from depth 1 through depth 8, suggesting the TT/killer approach scales well.
 
-2. **15–27% of cutoffs happen at index 1+** — these represent wasted work where the first move tried didn't cause a cutoff. PVS null-window search would help most here (see below).
+2. **15–27% of cutoffs happen at index 1+** — at these cut nodes the first move tried was not the refutation. This is a move-ordering signal (history/counter-move heuristics target it); see 2.1 for why PVS is motivated by a different part of the tree.
 
-3. **TT hit rate of ~18% is moderate** — a larger TT or better replacement scheme could improve this. The current TT uses 3-entry clusters with a custom replacement policy.
+3. **TT hit rate of ~18% understates TT usefulness** — every qsearch node probes the TT, but qsearch results at depth ≥ 1 are never stored, so those probes almost always miss and dilute the rate. Measure hit rates separately for main-search nodes and qsearch nodes before drawing conclusions. Capacity is not the issue (see section 3).
 
 4. **Null move pruning is effective** — 17–60% cutoff rate when attempted. The wide variance suggests position-dependent effectiveness (more effective in open positions, less in closed ones).
 
@@ -95,7 +101,10 @@ The current implementation (`intsect-engine/src/search.cpp`) is **plain alpha-be
 - ✅ Transposition table (with EXACT/LOWER_BOUND/UPPER_BOUND flag types)
 - ✅ Killer move table (4 slots per ply)
 - ✅ Null-move pruning (R=3, non-PV nodes at depth ≥ 3)
-- ✅ Aspiration windows (in iterative deepening)
+- ✅ Aspiration windows (in iterative deepening). Note: until 2026-12-28 the window-growth step used
+  `std::max(delta * 3, MAX_SCORE)`, so the first fail-low/fail-high jumped straight to a full
+  window. Fixed to `std::min` via `next_aspiration_delta()` in `search.hpp`; any measurements taken
+  before that fix reflect the old behavior.
 - ✅ Quiescence search (noisy moves only, stand-pat, depth-capped)
 - ✅ Iterative deepening
 - ✅ Mate score ply-adjustment for TT storage
@@ -135,7 +144,9 @@ For all remaining moves:
         Move is proven worse — no re-search needed
 ```
 
-**Why it matters:** In a well-ordered tree, ~90%+ of non-first moves get disproven by the null-window search alone. The instrumentation shows 15–27% of cutoffs happen at index 1+, meaning the first move often fails to cutoff and subsequent moves are searched with full windows unnecessarily. PVS would eliminate most of this re-searching.
+**Why it matters:** PVS saves work at PV nodes and at nodes where every move fails low (ALL nodes): once a first move establishes alpha, the remaining moves only need to be *proven* worse, which a null-window search does far more cheaply than a full-window one. In the current code, non-PV nodes inherit the parent's (negated) window, which is as wide as the root aspiration window, so most of the tree is searched with wide windows. The cutoff-index histogram in section 1 measures ordering quality at nodes that *do* cut off; it is not a direct measure of PVS savings. Measure PVS by node counts to a given completed depth and by arenant results.
+
+**Interaction with `is_pv`:** `MinimaxData::is_pv` currently means "first child of a PV node". With PVS, a move that fails high on the null window and is re-searched with the full window must be treated as a PV node for that re-search. Null-move pruning is gated on `!is_pv`, so redefining `is_pv` changes where null-move pruning applies; measure the two together.
 
 **Effort:** Moderate. Need to add a null-window flag to `MinimaxData` and handle re-search logic in the move loop.
 
@@ -156,7 +167,7 @@ For all remaining moves:
 
 ### 2.3 History Heuristic
 
-**Concept:** A table indexed by `(color, from_loc, to_loc)` that accumulates scores whenever a move causes a beta cutoff. Used to sort moves alongside killers.
+**Concept:** A table that accumulates scores whenever a move causes a beta cutoff, used to sort moves alongside killers. Movements can be indexed by `(color, from_loc, to_loc)`, but placements have no source square; index them by `(color, bug, to_loc)` instead (or use `(color, bug, to_loc)` for all moves).
 
 **Why it matters:** Killers only track 4 moves per ply. History tracks *all* moves that have historically been good, providing better ordering for positions where killers haven't been populated yet. Could push more cutoffs from index 1+ to index 0.
 
@@ -187,7 +198,7 @@ Stockfish does NOT use killers from nearby plies — it uses continuation histor
 
 **Concept:** At PV nodes where the TT has no move for the current position, do a shallow search (depth - 2) first just to get a good move to try first, then do the full search.
 
-**Why it matters:** Helps when TT misses at PV nodes (which happens ~82% of the time based on the 18% TT hit rate). Provides a good first move even without TT guidance.
+**Why it matters:** Helps at PV nodes that have no TT move. How often that happens is unknown: the overall ~18% hit rate does **not** imply PV nodes miss 82% of the time, because PV nodes usually hit the previous iteration's entries while qsearch probes (never stored at depth ≥ 1) dominate the misses. Measure the PV-node TT-move rate before investing in IID.
 
 **Effort:** Moderate. Need to detect "PV node without TT move" and spawn a sub-search.
 
@@ -243,7 +254,7 @@ elseif is_killer(killer_table, ply, action_as_index) ||
 
 **Does Stockfish use this?** No. Stockfish uses standard killers (current ply only) and relies on **continuation history** for cross-ply patterns instead. Continuation history is a more sophisticated approach — history tables indexed by the previous 1–6 moves, providing statistical ordering information across plies.
 
-**Effort:** Very low. Port the Julia `same_side_ply` logic back to C++.
+**Effort:** Very low. Port the Julia `same_side_ply` logic back to C++. (A comment in `search.hpp` claimed this was already implemented; it was not, and the comment was corrected on 2026-12-28.)
 
 ---
 
@@ -253,15 +264,15 @@ elseif is_killer(killer_table, ply, action_as_index) ||
 
 Measured fullness after a 2-second search: **11.8 permille (1.18% full)**.
 
-The TT is 512MB with ~16.7M clusters × 3 entries = ~50M entry capacity. A typical search uses barely 1% of this. **Increasing TT size would provide zero benefit** — capacity is not the bottleneck.
+The TT is 512MB with ~16.7M clusters × 3 entries = ~50M entry capacity. A single search uses barely 1% of this. **Increasing TT size would provide no benefit for single searches.** The CLI keeps the TT across moves (generations age out old entries), so fullness grows over a game; replacement policy matters more late in long games than in one search.
 
-### ~~Issue A: Replacement Scheme Bug~~ — FIXED
+### Issue A: Replacement condition — `|` → `||` fixed, scoring scheme REVERTED
 
-The `overwrite_if_better` function used `|` (bitwise OR) instead of `||` (logical OR), causing `relative_age()` to be treated as a truthy int — any entry from a previous generation was unconditionally overwritten. **Fixed** with a score-based replacement scheme that prefers EXACT bound > deeper depth > PV nodes > newer entries, with an aging penalty for stale entries.
+`overwrite_if_better` used `|` (bitwise OR) where `||` was intended. The operator was fixed. A score-based replacement scheme (EXACT > deeper depth > PV > newer, with an aging penalty) was also tried in commit `e787030`, but **reverted** in `6051514`; the current code uses the original condition: overwrite if the slot is empty, the new entry is EXACT, the key differs, `depth + 2·pv` is deeper, or the stored entry is from an older generation.
 
-### ~~Issue B: No Bound-Type Preference~~ — FIXED
+### Issue B: No Bound-Type Preference — partially addressed
 
-Addressed as part of the Issue A fix — the new scoring scheme weights EXACT entries at 1000 points vs 0 for bound entries.
+The current condition always overwrites with EXACT entries but has no explicit preference against replacing an EXACT entry with a bound entry of a different key. Revisit only if measurements show replacement matters (see fullness above).
 
 ### ~~Issue C: Hash — 24 Unused Middle Bits~~ — REVERTED (unnecessary)
 
@@ -277,15 +288,18 @@ The zobrist hashing uses `split_mix64` with deterministic seeds. `split_mix64` h
 
 ### Completed
 
-- ✅ **TT replacement scheme fix** — score-based replacement (EXACT > depth > PV > recency). Fixes the `|` vs `||` bug where `relative_age()` as truthy int caused unconditional overwrites.
+- ✅ **TT replacement `|` → `||` fix** — the operator fix remains in the code.
+- ✅ **Aspiration window growth fix** (2026-12-28) — `std::max` → `std::min`, so windows widen
+  gradually instead of jumping to the full window after the first fail.
 
 ### Reverted
 
+- ❌ **Score-based TT replacement scheme** — reverted to the original replacement condition (`6051514`).
 - ❌ **TT hash key XOR-folding** — unnecessary when the hash is uniformly random. Top 16 bits are sufficient.
 
 ### Remaining Work (Priority Order)
 
-1. **PVS null-window search** — Highest algorithmic impact, directly addresses the 15–27% of cutoffs at index 1+. The single biggest search improvement available. **Effort: Moderate.**
+1. **PVS null-window search** — Highest expected algorithmic impact: most of the tree is currently searched with wide windows (see 2.1). The single biggest search improvement available. **Effort: Moderate.**
 
 2. **History heuristic** — Low effort, pushes more cutoffs to index 0 by providing better ordering beyond just TT + killers. **Effort: Low.**
 
@@ -316,8 +330,12 @@ The instrumentation code (see appendix) can be reused to measure the impact of e
 
 - **Primary metric:** Average cutoff index (lower = better)
 - **Secondary metric:** % cutoffs at index 0 (higher = better)
-- **Tertiary metric:** Total nodes searched at fixed depth (lower = better)
+- **Tertiary metric:** Nodes searched to reach a given completed iteration depth (the engine has no fixed-depth mode, so compare per-iteration node counts from timed searches)
 - **Validation:** Run arenant matches before/after each change
+
+> Coordination: [PARALLEL_SEARCH_DESIGN.md](PARALLEL_SEARCH_DESIGN.md) also restructures
+> `minimax()` (shared vs per-thread state). History and counter-move tables proposed here are
+> per-thread state under Lazy SMP; agree on the order of the two efforts before implementing.
 
 ---
 
@@ -398,7 +416,9 @@ cmake -B build/instrumented -G "Unix Makefiles" \
 cmake --build build/instrumented --target intsect-cli -j8
 ```
 
-> Note: The `-Wno-error=parentheses` flag is needed because the codebase uses `|` instead of `||` in some boolean expressions (a clang-ism that g++ flags as an error with `-Werror`).
+> Note: `-Wno-error=parentheses` was needed while `overwrite_if_better` used `|` for a boolean
+> expression. That was fixed (`|` → `||`), so the flag is likely no longer required; drop it if
+> the build passes without it.
 
 ### Running Instrumented Searches
 

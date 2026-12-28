@@ -413,12 +413,6 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
     return MinimaxOutput{best_action_this_lvl, score_this_lvl};
 }
 
-struct AspirationConfig {
-    static constexpr Value start_spread = 400;
-    static constexpr int increase_numerator = 6;
-    static constexpr int increase_denominator = 2;
-};
-
 Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable& TT) {
     TT.new_search();
     const auto deadline = std::chrono::steady_clock::now() +
@@ -493,9 +487,7 @@ Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable&
                 exact_result = true;
                 break;
             }
-            delta = Value(std::max(int(delta) * (AspirationConfig::increase_numerator) /
-                                       AspirationConfig::increase_denominator,
-                                   int(MAX_SCORE)));
+            delta = next_aspiration_delta(delta);
             SPDLOG_TRACE("updating delta to {}", delta);
         }
 
