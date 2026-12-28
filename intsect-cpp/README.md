@@ -125,8 +125,9 @@ writes a merged RESULTS-block-style report with score %, draws, errors and LOS
 per pairing. One-time worker setup: `intsect-docs/DISTRIBUTED_ARENA_WORKER_SETUP.md`.
 
 ```bash
-# master (Windows dev machine), from the repo root:
-python arena-master.py --hosts hosts.txt --engines-file engines/cluster-engines.yaml \
+# master (Windows dev machine), from the repo root. uv supplies Python 3 and,
+# via --with, the PyYAML + pydantic dependencies — no venv or pip install needed:
+uv run --with pyyaml --with pydantic arena-master.py --hosts hosts.txt --engines-file engines/cluster-engines.yaml \
   --time-limit 0.05 --jobs 1 --results-path cluster_results.txt
 ```
 
@@ -143,9 +144,11 @@ python arena-master.py --hosts hosts.txt --engines-file engines/cluster-engines.
 - Results: `cluster_results.txt` (merged report). No state is kept between
   runs — a failed or incomplete run is simply recomputed in full on the next
   run (owner decision 2026-12-24).
-- Requirements on the master: Python 3, the Windows OpenSSH client, and WSL with
-  `clang++`, `ninja`, `cmake` (used to auto-build the worker arenant). Workers
-  need only `sshd` (SSH key auth, home LAN only).
+- Requirements on the master: [uv](https://docs.astral.sh/uv/) (the run command
+  above uses `uv run --with pyyaml --with pydantic`, which provides Python 3
+  and the PyYAML + pydantic dependencies), the Windows OpenSSH client, and WSL
+  with `clang++`, `ninja`, `cmake` (used to auto-build the worker arenant).
+  Workers need only `sshd` (SSH key auth, home LAN only).
 
 ### Building Linux engines in WSL (manual, owner decision 2026-12-24)
 

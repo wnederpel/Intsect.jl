@@ -50,9 +50,13 @@ Special entries (latest, source, current, ref:...) are not supported here.
   existing_engines:
     - ..\\engines-linux\\MzingaEngine
 
-Only Python's standard library is used. Requires the Windows OpenSSH client
-(ssh/scp on PATH) and WSL with clang++, ninja and cmake (used to auto-build
-the worker arenant from the working tree).
+Run it with uv from the repo root (no venv or pip install needed; --with
+supplies the PyYAML and pydantic dependencies used for engines-file parsing):
+
+  uv run --with pyyaml --with pydantic arena-master.py --hosts hosts.txt --engines-file engines/cluster-engines.yaml
+
+Requires the Windows OpenSSH client (ssh/scp on PATH) and WSL with clang++,
+ninja and cmake (used to auto-build the worker arenant from the working tree).
 
 Status: written but not yet run against real workers (stage-1 integration
 testing on the home machines is the remaining acceptance step, plan section 8).
@@ -68,12 +72,17 @@ import json
 import math
 import queue
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 from pathlib import Path
+
+import yaml
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 REPO_ROOT = Path(__file__).resolve().parent
 BUNDLES_DIR = REPO_ROOT / "bundles"
@@ -151,33 +160,38 @@ def sanitize(name: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def parse_engines_yaml(text: str) -> dict:
-    out: dict[str, list[str]] = {}
-    current_key = ""
-    for raw_line in text.splitlines():
-        line = raw_line.split("#", 1)[0].strip()
-        if not line:
-            continue
-        if line.startswith("-"):
-            if current_key:
-                out.setdefault(current_key, []).append(line[1:].strip().strip("'\""))
-            continue
-        if ":" not in line:
-            continue
-        key, _, rest = line.partition(":")
-        current_key = key.strip()
-        rest = rest.strip()
-        if not rest:
-            out.setdefault(current_key, [])
-        elif rest == "[]":
-            out[current_key] = []
-        elif rest.startswith("[") and rest.endswith("]"):
-            out[current_key] = [
-                i.strip().strip("'\"") for i in rest[1:-1].split(",") if i.strip()
-            ]
-        else:
-            out[current_key] = [rest.strip("'\"")]
-    return out
+class EnginesFile(BaseModel):
+    """Arenant-format engines file, validated straight from the YAML load.
+
+    Scalar values are normalized to single-element lists and null values to
+    empty lists (matching what the old hand-rolled parser accepted); anything
+    that is not a list of path strings is rejected with a validation error.
+    Unknown keys are ignored, as before.
+    """
+
+    intsect: list[str] = Field(default_factory=list)
+    existing_engines: list[str] = Field(default_factory=list)
+
+    @field_validator("intsect", "existing_engines", mode="before")
+    @classmethod
+    def _normalize(cls, value):
+        if value is None:
+            return []
+        if isinstance(value, str):
+            return [value]
+        return value
+
+
+def load_engines_file(path: Path) -> EnginesFile:
+    """Read and validate an engines file; exits with an error message on failure."""
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as e:
+        raise SystemExit(f"Error: {path} is not valid YAML: {e}")
+    try:
+        return EnginesFile.model_validate(data or {})
+    except ValidationError as e:
+        raise SystemExit(f"Error: invalid engines file {path}:\n{e}")
 
 
 # ---------------------------------------------------------------------------
@@ -200,7 +214,7 @@ def resolve_engines(engines_file: Path) -> tuple[list, list]:
     entries (latest, source, current, ref:...) are rejected: build the engine
     in WSL and point at the binary (see README "Running a home cluster").
     """
-    data = parse_engines_yaml(engines_file.read_text(encoding="utf-8"))
+    engines = load_engines_file(engines_file)
     base = engines_file.parent
 
     def resolve(entry: str) -> EngineInstall:
@@ -232,8 +246,8 @@ def resolve_engines(engines_file: Path) -> tuple[list, list]:
             name = name[:-4]  # same name derivation as the arenant
         return EngineInstall(name=name, local_binary=p)
 
-    intsect = [resolve(e) for e in data.get("intsect", [])]
-    existing = [resolve(e) for e in data.get("existing_engines", [])]
+    intsect = [resolve(e) for e in engines.intsect]
+    existing = [resolve(e) for e in engines.existing_engines]
     names = [i.name for i in intsect + existing]
     if len(names) != len(set(names)):
         raise SystemExit(
@@ -439,11 +453,18 @@ def discover_workers(hosts: list) -> list:
 
 
 def deploy(staging: Path, worker: Worker) -> None:
-    r = ssh_run(worker.host, f"mkdir -p {worker.dir}/engines", timeout=30)
+    engines_dir = f"{worker.dir}/engines"
+    r = ssh_run(worker.host, f"mkdir -p {shlex.quote(engines_dir)}", timeout=30)
     if r.returncode != 0:
         raise RuntimeError(f"mkdir on {worker.host} failed: {r.stderr.strip()}")
     r = run(
-        ["scp", *SSH_OPTS, "-r", str(staging) + "/.", f"{worker.host}:{worker.dir}/"],
+        [
+            "scp",
+            *SSH_OPTS,
+            "-r",
+            str(staging) + "/.",
+            f"{worker.host}:{shlex.quote(worker.dir + '/')}",
+        ],
         timeout=300,
     )
     if r.returncode != 0:
@@ -452,7 +473,8 @@ def deploy(staging: Path, worker: Worker) -> None:
     # send), so the deployed binaries would not be runnable. Set it explicitly.
     r = ssh_run(
         worker.host,
-        f"chmod +x {worker.dir}/intsect-arenant {worker.dir}/engines/*",
+        f"chmod +x {shlex.quote(worker.dir + '/intsect-arenant')} "
+        f"{shlex.quote(engines_dir)}/*",
         timeout=30,
     )
     if r.returncode != 0:
@@ -512,7 +534,11 @@ def perft_benchmark(
         return None
     try:
         proc = subprocess.Popen(
-            [*ssh_base(worker.host), f"cd {worker.dir} && ./engines/{engine_name}"],
+            [
+                *ssh_base(worker.host),
+                f"cd {shlex.quote(worker.dir)} && "
+                f"{shlex.quote('./engines/' + engine_name)}",
+            ],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
@@ -732,7 +758,7 @@ def main() -> int:
         check_wsl(args.wsl_dist)
 
     # The worker arenant is auto-built from the working tree so workers always
-    # have --slice/--format jsonl (owner decision 2026-12-24); the engines
+    # are up to date (owner decision 2026-12-24); the engines
     # themselves come from the engines file as plain paths.
     arenant, src_hash = build_arenant(args.wsl_dist, args.skip_build)
 
@@ -767,39 +793,33 @@ def main() -> int:
 
     # --- Stage and deploy -----------------------------------------------------
     log("Staging bundle...")
-    staging_common = Path(tempfile.mkdtemp(prefix="arena-bundle-"))
-    (staging_common / "engines").mkdir()
-    (staging_common / "intsect-arenant").write_bytes(arenant.read_bytes())
-    (staging_common / "intsect-arenant").chmod(0o755)
-    for inst in installs:
-        target = staging_common / "engines" / inst.name
-        target.write_bytes(inst.local_binary.read_bytes())
-        target.chmod(0o755)
-    (staging_common / "starting_positions.txt").write_bytes(positions_path.read_bytes())
+    with tempfile.TemporaryDirectory(prefix="arena-bundle-") as staging_common_dir:
+        staging_common = Path(staging_common_dir)
+        (staging_common / "engines").mkdir()
+        shutil.copy(arenant, staging_common / "intsect-arenant")
+        for inst in installs:
+            shutil.copy(inst.local_binary, staging_common / "engines" / inst.name)
+        shutil.copy(positions_path, staging_common / "starting_positions.txt")
 
-    for w in workers:
-        log(f"Deploying to {w.host}:{w.dir}...")
-        staging = Path(tempfile.mkdtemp(prefix="arena-deploy-"))
-        for item in staging_common.iterdir():
-            dest = staging / item.name
-            if item.is_dir():
-                dest.mkdir()
-                for f in item.iterdir():
-                    (dest / f.name).write_bytes(f.read_bytes())
-                    (dest / f.name).chmod(0o755)
-            else:
-                dest.write_bytes(item.read_bytes())
-                dest.chmod(0o755)
-        # Per-worker engines.yaml with absolute paths (the arenant does not
-        # expand ~ itself), so each worker's home directory is honored.
-        lines = ["intsect:"]
-        for inst in intsect_installs:
-            lines.append(f"  - {w.dir}/engines/{inst.name}")
-        lines.append("existing_engines:")
-        for inst in existing_installs:
-            lines.append(f"  - {w.dir}/engines/{inst.name}")
-        (staging / "engines.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
-        deploy(staging, w)
+        for w in workers:
+            log(f"Deploying to {w.host}:{w.dir}...")
+            with tempfile.TemporaryDirectory(prefix="arena-deploy-") as staging_dir:
+                staging = Path(staging_dir)
+                # Local execute bits are meaningless on the Windows master (and scp
+                # would not preserve them anyway); deploy() chmods on the worker.
+                shutil.copytree(staging_common, staging, dirs_exist_ok=True)
+                # Per-worker engines.yaml with absolute paths (the arenant does not
+                # expand ~ itself), so each worker's home directory is honored.
+                lines = ["intsect:"]
+                for inst in intsect_installs:
+                    lines.append(f"  - {w.dir}/engines/{inst.name}")
+                lines.append("existing_engines:")
+                for inst in existing_installs:
+                    lines.append(f"  - {w.dir}/engines/{inst.name}")
+                (staging / "engines.yaml").write_text(
+                    "\n".join(lines) + "\n", encoding="utf-8"
+                )
+                deploy(staging, w)
 
     # --- Perft benchmark (D8), cached per host+engine binary ------------------
     perft_cache = {}
@@ -841,7 +861,8 @@ def main() -> int:
 
     def worker_thread(w: Worker) -> None:
         cmd = (
-            f"cd {w.dir} && ./intsect-arenant --engines-file engines.yaml "
+            f"cd {shlex.quote(w.dir)} && ./intsect-arenant "
+            "--engines-file engines.yaml "
             f"--positions-file starting_positions.txt "
             f"--slice {w.slice_index}/{w.slice_count} --format jsonl "
             f"--jobs {args.jobs} --time-limit {args.time_limit} "
