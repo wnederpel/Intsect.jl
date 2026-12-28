@@ -48,9 +48,13 @@ Relevant files: `intsect-engine/include/intsect/search.hpp` and
   entries between threads at different depths.
 - `evaluate_board` updates pin caches on its `Board`; each worker therefore needs its own board.
 - Clock checks are not literally at every function entry. Leaf, game-over, and some TT-cutoff paths
-  return earlier. Ordinary internal nodes reaching `times_up(deadline)` at `search.cpp:276` do call
-  `steady_clock::now()` on every visit; root-loop checks also occur at `search.cpp:471` and
-  `search.cpp:513`. There is no node-count throttle.
+  return earlier. Ordinary internal nodes reaching `times_up(shared_data.deadline)` in `minimax()`
+  (just before move generation) call `steady_clock::now()` on every visit; `iterative_deepening()`
+  also checks the clock after each aspiration search and at the end of each root iteration. There is
+  no node-count throttle.
+- Aspiration-window growth used `std::max(..., MAX_SCORE)` until 2026-12-28, which jumped to a full
+  window after the first fail; it is now `next_aspiration_delta()` in `search.hpp`. Phase 0 baselines
+  must be captured after that fix.
 
 ### 1.2 Transposition table
 
@@ -78,7 +82,8 @@ Relevant files: `intsect-cli/src/main.cpp`, `intsect-arenant/include/intsect_are
 - Arenant defaults to `--jobs 4`. `EngineSpec.cmd` already supports an argument vector, but
   `parse_engine_entry()` currently treats a normal YAML entry as one executable path.
 - CI generates a fresh-engine YAML entry and runs a report-only, maximum-400-game match at
-  **25 ms/move**. The separate parallel-search acceptance match below uses 50 ms/move.
+  **25 ms/move** on a GitHub-hosted Windows runner. It does not pass `--jobs`, so the arenant default
+  of 4 parallel games applies. The separate parallel-search acceptance match below uses 50 ms/move.
 - Release builds are required for meaningful matches. Repo measurements found roughly 43 ms of
   logging-related overshoot per move in debug/fast builds.
 
@@ -172,6 +177,19 @@ void store(TTSlot slot, TTData new_data);
 replacement/writing. A concurrent replacement can still make the slot stale; last-writer-wins and
 torn-entry risk are part of the accepted racy design.
 
+Two implementation requirements keep the racy design from being worse than necessary:
+
+- `probe()` copies each 10-byte entry **once** into a local and performs the empty check, key check,
+  and `expand()` on that copy. The current code reads `is_empty()`, `key`, and `expand()` from the
+  live entry separately, so under concurrency they can observe different versions.
+- `store()` re-scans the 3 entries of the cluster for a matching key and writes there if found,
+  falling back to the probed slot otherwise. Without this, two threads that both missed can place the
+  same position in two different slots of one cluster, and `probe()` returns whichever comes first.
+
+Torn entries can still produce a wrong score/bound for a matching key. The TT move is already
+checked for legality before use, and the root never takes a TT cutoff, so a torn entry cannot make
+the engine return an illegal move; it can only mislead a subtree's score.
+
 Lifecycle rules:
 
 1. Main calls `TT.new_search()` once before launching helpers.
@@ -236,7 +254,8 @@ intsect:
 
 Normal fresh-Intsect configuration and generated CI configuration use `--threads 3`; the acceptance
 YAML deliberately overrides that with 1 and 4. Preserve relative-path resolution, executable names,
-`latest`, and the special `intsect <folder>` form. Add malformed-quote and paths-with-spaces tests.
+and `latest`. The legacy `intsect <folder>` (JuliaC bundle) form does not need to be preserved; it
+may be removed (see Phase 3). Add malformed-quote and paths-with-spaces tests.
 
 `--threads` is Intsect-specific, not universal UHP. Do not add it to nokamute or another external
 engine unless that engine’s own CLI supports the same option; per-entry arguments allow each engine
@@ -293,7 +312,9 @@ Tasks:
 
 1. Introduce `SearchShared`, `ThreadSearchData`, and `SearchSession` as plain structs.
 2. Move buffers, killers, root second-best, aspiration/PV state, board, and node count into worker
-   slots.
+   slots. Any ordering tables added later (history, counter-move; see
+   [SEARCH_ANALYSIS_MOVE_ORDERING_AND_PVS.md](SEARCH_ANALYSIS_MOVE_ORDERING_AND_PVS.md)) are also
+   per-worker state. Both plans restructure `minimax()`, so agree on their order before starting.
 3. Make stop an atomic flag even for one thread; keep deadline and final result main-only.
 4. Advance TT generation once per search, outside the worker.
 5. Preserve quiescence, null-move pruning, aspiration, mate-score conversion, killer ordering, and
@@ -368,6 +389,10 @@ Tasks:
 4. Measure NPS, completed-depth/time-to-depth, TT hits/cutoffs/fullness, deadline overshoot, thread
    spawn cost, and per-thread memory. Use release builds and repeated runs.
 5. Keep root-move shuffling and evaluation offsets out of this comparison.
+6. Before enabling depth skipping, audit `action_buffers` sizing: it is allocated as
+   `MAX_SEARCH_DEPTH + MAX_Q_SEARCH_DEPTH` and indexed by `search_depth + q_search_depth`, while the
+   qsearch cap grows with `search_depth`. Helpers that run ahead of main make deep indices more
+   likely; size the buffers for the real maximum or bound the index.
 
 Exit criteria: the owner receives a like-for-like baseline/depth-skip comparison and chooses the
 strength candidate. A NPS increase alone is not declared a strength win.
@@ -415,7 +440,7 @@ Documentation tasks:
 |---|---|
 | TT unit | Existing single-thread behavior, copied probes, store/replacement policy, generation, clear, fullness |
 | Thread resolver | Omitted/all/half/quarter/N, floor rounding, minimum 1, zero reported CPUs, invalid input |
-| YAML parser | Quote-aware args, spaces in paths, malformed quotes, relative paths, `latest`, folder entries |
+| YAML parser | Quote-aware args, spaces in paths, malformed quotes, relative paths, `latest` |
 | Search smoke | Timed 1/2/4-thread searches return legal moves; no fixed-depth or exact-best-move assertion |
 | Lifecycle | All workers join; generation advances once; clear/fullness never overlap active workers |
 | Deadline | Record overshoot at current check locations; derive any warning threshold from the 1-thread baseline |
@@ -462,7 +487,7 @@ These are design options, not hidden v1 scope:
    only if measurements beyond 8–16 threads justify them.
 7. **Automated strength inference**: SPRT or confidence-interval tooling can be added later if the
    owner wants automatic statistical judgments instead of reviewing raw arenant results.
-8. **threads voting on the best move**: Let each thread vote on what it thinks is the best move based on sore,
+8. **threads voting on the best move**: Let each thread vote on what it thinks is the best move based on score,
   depth, and distance from worst score (compared to other threads).
 
 Once finished with the work, add some notes on how to implement 1, 3, 5 and 8.
