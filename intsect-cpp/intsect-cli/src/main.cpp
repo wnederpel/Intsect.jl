@@ -6,6 +6,7 @@
 #include "intsect/board.hpp"
 #include "intsect/board_visualization.hpp"
 #include "intsect/game_string.hpp"
+#include "intsect/lmr_experiment.hpp"
 #include "intsect/move_generation.hpp"
 #include "intsect/perft.hpp"
 #include "intsect/search.hpp"
@@ -69,6 +70,10 @@ void show_board(const EngineState& state) {
 
 void cmd_info() {
     std::cout << "id " << intsect::version() << '\n';
+    // TEMPORARY experiment instrumentation: show the selected LMR variant.
+    std::cout << "id lmr-variant "
+              << intsect::lmr_experiment::variant_name(intsect::lmr_experiment::selected_variant())
+              << '\n';
     std::cout << "Mosquito;Ladybug;Pillbug\n";
     std::cout << "ok\n";
 }
