@@ -371,10 +371,13 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
                     reduce = !lmr_experiment::creates_loop(
                         lmr_experiment::occupied_neigh_mask(board, action.to));
                     break;
-                case Variant::Elbow:
-                    reduce = !lmr_experiment::has_consecutive_run(
-                        lmr_experiment::occupied_neigh_mask(board, action.to), 3);
+                case Variant::Elbow: {
+                    // Exactly 3 occupied neighbors, all sequential on the ring.
+                    const u8 mask = lmr_experiment::occupied_neigh_mask(board, action.to);
+                    reduce = !(std::popcount(mask) == 3 &&
+                               lmr_experiment::has_consecutive_run(mask, 3));
                     break;
+                }
                 case Variant::Notch: {
                     const u8 mask = lmr_experiment::occupied_neigh_mask(board, action.to);
                     reduce = !(std::popcount(mask) >= 2 && !lmr_experiment::creates_loop(mask));

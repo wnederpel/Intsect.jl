@@ -22,7 +22,7 @@ Search depths are fixed-point quarter-plies (`DEPTH_PLY = 4` units per ply in
 |---|---|
 | `simple` | baseline above |
 | `loop` | full depth when the move creates a loop: destination has >=2 occupied neighbors at ring indices that are not next to each other (walls off empty space) |
-| `elbow` | full depth when the move fills an elbow: destination has a run of >=3 consecutive occupied ring neighbors |
+| `elbow` | full depth when the move fills an elbow: destination has **exactly 3** occupied neighbors, all sequential on the ring (concave corner) |
 | `notch` | full depth when the move fills a notch: destination has >=2 occupied neighbors, all in one consecutive run (no loop) |
 | `bugplace` | full depth for placements of ant / beetle / mosquito only |
 | `allplace` | full depth for any placement (test2's placement rule, isolated) |

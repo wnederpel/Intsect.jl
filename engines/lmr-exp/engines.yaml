@@ -19,7 +19,7 @@
 intsect:
   - intsect-cli-test-lmr-simple.exe
 existing_engines:
-  - intsect-cli-test-lmr-loop.exe
+  # - intsect-cli-test-lmr-loop.exe
   - intsect-cli-test-lmr-elbow.exe
   - intsect-cli-test-lmr-notch.exe
   - intsect-cli-test-lmr-bugplace.exe
