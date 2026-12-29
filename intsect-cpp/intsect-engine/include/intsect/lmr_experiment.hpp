@@ -26,7 +26,7 @@ namespace intsect::lmr_experiment {
 enum class Variant : u8 {
     Simple,       // baseline: late moves (buffer index > 5) at depth_to_go > 3 lose one extra ply
     Loop,         // + full depth for moves that create a loop (wall off empty ring space)
-    Elbow,        // + full depth for moves that fill an elbow (>= 3 consecutive occupied neighs)
+    Elbow,        // + full depth for moves that fill an elbow (exactly 3 sequential occupied neighs)
     Notch,        // + full depth for moves that fill a notch (>= 2 occupied, one consecutive run)
     BugPlace,     // + full depth for placements of ant / beetle / mosquito
     AllPlace,     // + full depth for any placement
