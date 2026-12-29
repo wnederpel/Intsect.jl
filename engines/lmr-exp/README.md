@@ -8,7 +8,9 @@ overrides it). All `intsect-cli-test-lmr-*.exe` here are byte-identical copies o
 
 ## Baseline (simple = reconstructed 1.4-test, confirmed by owner)
 
-In the minimax move loop (post-`do_action` board state):
+Search depths are fixed-point quarter-plies (`DEPTH_PLY = 4` units per ply in
+`search.hpp`), so LMR can reduce by fractional amounts. In the minimax move loop
+(post-`do_action` board state):
 
 - full depth if `action_i <= 5` (prioritized buffer index) or `depth_to_go <= 3`
 - otherwise `depth_to_go -= 2` (one extra ply reduction) and re-search at full
@@ -24,13 +26,14 @@ In the minimax move loop (post-`do_action` board state):
 | `notch` | full depth when the move fills a notch: destination has >=2 occupied neighbors, all in one consecutive run (no loop) |
 | `bugplace` | full depth for placements of ant / beetle / mosquito only |
 | `allplace` | full depth for any placement (test2's placement rule, isolated) |
-| `half` | fractional reduction: every 2nd late move reduced (0.5 ply avg) |
-| `threequarter` | fractional reduction: 3 of every 4 late moves reduced (0.75 ply avg) |
+| `half` | fractional reduction: a reduced move costs **1.5 plies** of `depth_to_go` (fixed-point quarter-ply depths, so fractions accumulate along the path) |
+| `threequarter` | fractional reduction: a reduced move costs **1.75 plies** of `depth_to_go` |
 | `nopv` | no reduction at PV nodes |
 | `queenadj` | full depth when the move lands on / next to the defender's queen |
 | `eqclose` | full depth when the defender's queen is placed and has <=2 free neighbors (corrected test2 queen condition) |
 | `mqclose` | full depth when the mover's queen is placed and has <=2 free neighbors |
 | `noclimb` | full depth for climb actions |
+| `nobeta` | skip the fail-high re-search when the reduced score is already >= beta (the node cuts off anyway; trades bound soundness for speed) |
 
 Ring indices: `all_neighs(loc)` returns neighbors in ring order (E, SE, SW, W, NW, NE);
 consecutive indices (mod 6) are mutually adjacent hexes. Conditions are evaluated on
@@ -55,18 +58,18 @@ plays it against every `existing_engines` entry sequentially — one faceoff per
 100 positions x 4 games (reps=2, both colors) = 400 games per faceoff at 0.05 s/move.
 Results are appended to the results file after every faceoff (and every 10 positions),
 so the run can be stopped early and still yield partial results. Expect roughly
-1.5-2 hours for all 13 faceoffs on a 10-core machine with --jobs 4. Run only ONE
+1.5-2 hours for all 14 faceoffs on a 10-core machine with --jobs 4. Run only ONE
 arenant at a time: each engine process holds a 512 MB transposition table.
 
-The last existing engine, `intsect-cli-test-provided-1.4test.exe`, is the owner's
-original 1.4-test binary: the final faceoff (simple vs provided-1.4test) is an identity
-anchor — it should score ~50% and calibrates the noise floor of the protocol.
+The owner chose to leave the provided-1.4test identity anchor out of the run
+(the binary was removed from this directory); the screening matches below include
+the earlier identity result for reference.
 
 ## Rebuilding the variant binaries
 
 ```bash
 cd intsect-cpp && cmake --preset release && cmake --build --preset release --target intsect-cli && cd ..
-for v in simple loop elbow notch bugplace allplace half threequarter nopv queenadj eqclose mqclose noclimb; do
+for v in simple loop elbow notch bugplace allplace half threequarter nopv queenadj eqclose mqclose noclimb nobeta; do
   cp intsect-cpp/build/release/intsect-cli/intsect-cli.exe "engines/lmr-exp/intsect-cli-test-lmr-$v.exe"
 done
 ```

@@ -59,6 +59,9 @@ namespace {
     if (name == "noclimb") {
         return Variant::NoClimb;
     }
+    if (name == "nobeta") {
+        return Variant::NoBeta;
+    }
     return Variant::Simple;
 }
 
@@ -132,6 +135,8 @@ namespace {
         return "mqclose";
     case Variant::NoClimb:
         return "noclimb";
+    case Variant::NoBeta:
+        return "nobeta";
     }
     return "unknown";
 }
