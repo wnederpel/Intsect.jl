@@ -14,9 +14,15 @@ static_assert(KILLERS_PER_PLY > 0);
 // Qsearch depth cap. This is modified by some formula based on search depth in search.cpp
 inline constexpr std::size_t MAX_Q_SEARCH_DEPTH = 1;
 
+// Search depths (MinimaxData::depth_to_go, TT entry depths) are fixed-point
+// quarter-plies: one ply = DEPTH_PLY units. This lets LMR reduce by fractional
+// amounts (1.5 / 1.75 plies) that accumulate along the search path. A node with
+// less than one full ply remaining (depth_to_go < DEPTH_PLY) goes to qsearch.
+inline constexpr int DEPTH_PLY = 4;
+
 [[nodiscard]] inline constexpr bool should_store_tt_result(
     int depth_to_go, std::size_t q_search_depth) noexcept {
-    return depth_to_go != 0 || q_search_depth == 0;
+    return depth_to_go >= DEPTH_PLY || q_search_depth == 0;
 }
 
 struct AspirationConfig {

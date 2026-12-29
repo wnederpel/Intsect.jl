@@ -114,7 +114,7 @@ struct MinimaxSharedData {
 };
 
 struct MinimaxData {
-    int depth_to_go;
+    int depth_to_go; // fixed-point quarter-plies, see DEPTH_PLY in search.hpp
     usize search_depth;
     usize q_search_depth;
     // not truly pv, but the first node that was tried from it's parent
@@ -214,7 +214,7 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         return MinimaxOutput{Action(), evaluate_board(board, d.search_depth + d.q_search_depth)};
     }
     i16 score_this_lvl = MIN_SCORE;
-    if (d.depth_to_go <= 0) {
+    if (d.depth_to_go < DEPTH_PLY) {
         Value best_value = evaluate_board(board, d.search_depth + d.q_search_depth);
         if (best_value >= d.beta) {
             return MinimaxOutput{Action(), best_value};
@@ -258,12 +258,12 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         }
     }
     // some condition on when to do this:
-    if (!d.is_pv && d.depth_to_go >= 3) {
+    if (!d.is_pv && d.depth_to_go >= 3 * DEPTH_PLY) {
         board.do_action(Action());
         MinimaxData null_data = d;
         null_data.alpha = -1 * d.beta;
         null_data.beta = -1 * (d.beta - 1);
-        null_data.depth_to_go -= 3;
+        null_data.depth_to_go -= 3 * DEPTH_PLY;
         null_data.is_pv = false;
         null_data.search_depth += 1;
         Value value = -1 * minimax(board, null_data, shared_data).best_score;
@@ -290,7 +290,7 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
 
     // TODO: We only need to generate this if the TT and killer moves yield nothing.
     auto& buffer = shared_data.action_buffers[d.search_depth + d.q_search_depth];
-    get_valid_actions_into(board, buffer, /*only_noisy=*/d.depth_to_go == 0);
+    get_valid_actions_into(board, buffer, /*only_noisy=*/d.depth_to_go < DEPTH_PLY);
     const usize action_count = board.action_index;
 
     bool has_legal_TTaction = false;
@@ -329,19 +329,16 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
     }
 
     bool first_searched_action = true;
-    // LMR experiment (temporary instrumentation, see lmr_experiment.hpp): counts the
-    // late-move reduction opportunities at this node for the fractional variants.
-    int late_move_counter = 0;
     const lmr_experiment::Variant lmr_variant = lmr_experiment::selected_variant();
     for (usize action_i = 0; action_i < action_count; action_i++) {
         const Action action = buffer[action_i];
 
-        // At qsearch leaves (depth_to_go == 0) the noisy filter can leave the action
-        // list empty, in which case move generation appends a PASS. That PASS is not
-        // a legal move here — quiet moves exist, the filter just hid them. Searching
+        // At qsearch leaves (depth_to_go < DEPTH_PLY) the noisy filter can leave the
+        // action list empty, in which case move generation appends a PASS. That PASS is
+        // not a legal move here — quiet moves exist, the filter just hid them. Searching
         // it would let the side to move skip their move and hand the opponent a free
         // tempo, so skip it and fall back to the stand-pat score.
-        if (d.depth_to_go == 0 && action.kind == ActionKind::PASS) {
+        if (d.depth_to_go < DEPTH_PLY && action.kind == ActionKind::PASS) {
             continue;
         }
 
@@ -355,17 +352,18 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         new_data.alpha = -1 * d.beta;
         new_data.beta = -1 * d.alpha;
         bool late_move_reduction_active = false;
-        if (new_data.depth_to_go == 0) {
+        if (new_data.depth_to_go < DEPTH_PLY) {
             new_data.q_search_depth += 1;
         } else {
             // LMR experiment: late moves (prioritized buffer index > 5) at
-            // depth_to_go > 3 are searched one ply shallower, unless the active
+            // depth_to_go > 3 plies are searched shallower, unless the active
             // variant protects this move (board is the post-move state here).
-            bool reduce = action_i > 5 && new_data.depth_to_go > 3;
+            bool reduce = action_i > 5 && new_data.depth_to_go > 3 * DEPTH_PLY;
             if (reduce) {
                 using lmr_experiment::Variant;
                 switch (lmr_variant) {
                 case Variant::Simple:
+                case Variant::NoBeta:
                 case Variant::Half:
                 case Variant::ThreeQuarter:
                     break;
@@ -411,22 +409,23 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
                     reduce = action.kind != ActionKind::CLIMB;
                     break;
                 }
-                // Fractional variants: reduce only a fraction of this node's late
-                // moves (every 2nd for Half, 3 of 4 for ThreeQuarter), averaging a
-                // 0.5 / 0.75 ply extra reduction per late move.
-                if (lmr_variant == Variant::Half || lmr_variant == Variant::ThreeQuarter) {
-                    const int mod = lmr_variant == Variant::Half ? 2 : 4;
-                    const int reduced_of_mod = lmr_variant == Variant::Half ? 1 : 3;
-                    reduce = (late_move_counter % mod) < reduced_of_mod;
-                    ++late_move_counter;
-                }
             }
             if (reduce) {
-                new_data.depth_to_go -= 2;
+                // Reduction cost in quarter-plies: the simple baseline and the
+                // condition variants reduce by a full extra ply (2 plies total);
+                // the fractional variants reduce depth_to_go itself by 1.5 / 1.75
+                // plies, so the fractions accumulate along the search path.
+                int cost = 2 * DEPTH_PLY;
+                if (lmr_variant == lmr_experiment::Variant::Half) {
+                    cost = 6; // 1.5 plies
+                } else if (lmr_variant == lmr_experiment::Variant::ThreeQuarter) {
+                    cost = 7; // 1.75 plies
+                }
+                new_data.depth_to_go -= cost;
                 new_data.search_depth += 1;
                 late_move_reduction_active = true;
             } else {
-                new_data.depth_to_go -= 1;
+                new_data.depth_to_go -= DEPTH_PLY;
                 new_data.search_depth += 1;
             }
         }
@@ -436,8 +435,13 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         i16 new_score = -1 * minimax(board, new_data, shared_data).best_score;
         if (new_score > d.alpha && late_move_reduction_active) {
             // The reduced search failed high: re-search this move at full depth.
-            new_data.depth_to_go = d.depth_to_go - 1;
-            new_score = -1 * minimax(board, new_data, shared_data).best_score;
+            // nobeta variant: a reduced score that already beats beta cuts the node
+            // off anyway, so skip the verification re-search there (trades the
+            // soundness of the bound for speed — experiment).
+            if (lmr_variant != lmr_experiment::Variant::NoBeta || new_score < d.beta) {
+                new_data.depth_to_go = d.depth_to_go - DEPTH_PLY;
+                new_score = -1 * minimax(board, new_data, shared_data).best_score;
+            }
         }
 
         if (!board.undo()) {
@@ -484,7 +488,7 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
                 .action = best_action_this_lvl,
                 .key = u16(curr_hash >> (64 - 16)),
                 .score = mate_score_to_tt(score_this_lvl, d.search_depth),
-                .depth = u8(d.depth_to_go),
+                .depth = u8(std::min(d.depth_to_go, 255)), // quarter-plies, clamped to u8
                 .generation = shared_data.TT.generation,
                 .bound = bound,
                 .pv = d.is_pv,
@@ -536,7 +540,7 @@ Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable&
         while (true) {
             int actual_depth = root_depth;
 
-            MinimaxData data = MinimaxData{.depth_to_go = actual_depth,
+            MinimaxData data = MinimaxData{.depth_to_go = actual_depth * DEPTH_PLY,
                                            .search_depth = 0u,
                                            .q_search_depth = 0u,
                                            .is_pv = true,
