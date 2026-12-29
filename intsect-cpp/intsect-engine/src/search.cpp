@@ -7,12 +7,14 @@
 #include "intsect/board_visualization.hpp"
 #include "intsect/evaluate.hpp"
 #include "intsect/game_string.hpp"
+#include "intsect/lmr_experiment.hpp"
 #include "intsect/move_generation.hpp"
 #include "intsect/transposition_table.hpp"
 #include "intsect/types.hpp"
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <float.h>
 #include <spdlog/spdlog.h>
@@ -327,6 +329,10 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
     }
 
     bool first_searched_action = true;
+    // LMR experiment (temporary instrumentation, see lmr_experiment.hpp): counts the
+    // late-move reduction opportunities at this node for the fractional variants.
+    int late_move_counter = 0;
+    const lmr_experiment::Variant lmr_variant = lmr_experiment::selected_variant();
     for (usize action_i = 0; action_i < action_count; action_i++) {
         const Action action = buffer[action_i];
 
@@ -348,16 +354,91 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         MinimaxData new_data = d;
         new_data.alpha = -1 * d.beta;
         new_data.beta = -1 * d.alpha;
+        bool late_move_reduction_active = false;
         if (new_data.depth_to_go == 0) {
             new_data.q_search_depth += 1;
         } else {
-            new_data.depth_to_go -= 1;
-            new_data.search_depth += 1;
+            // LMR experiment: late moves (prioritized buffer index > 5) at
+            // depth_to_go > 3 are searched one ply shallower, unless the active
+            // variant protects this move (board is the post-move state here).
+            bool reduce = action_i > 5 && new_data.depth_to_go > 3;
+            if (reduce) {
+                using lmr_experiment::Variant;
+                switch (lmr_variant) {
+                case Variant::Simple:
+                case Variant::Half:
+                case Variant::ThreeQuarter:
+                    break;
+                case Variant::Loop:
+                    reduce = !lmr_experiment::creates_loop(
+                        lmr_experiment::occupied_neigh_mask(board, action.to));
+                    break;
+                case Variant::Elbow:
+                    reduce = !lmr_experiment::has_consecutive_run(
+                        lmr_experiment::occupied_neigh_mask(board, action.to), 3);
+                    break;
+                case Variant::Notch: {
+                    const u8 mask = lmr_experiment::occupied_neigh_mask(board, action.to);
+                    reduce = !(std::popcount(mask) >= 2 && !lmr_experiment::creates_loop(mask));
+                    break;
+                }
+                case Variant::BugPlace:
+                    reduce = !lmr_experiment::is_mobility_placement(action);
+                    break;
+                case Variant::AllPlace:
+                    reduce = action.kind != ActionKind::PLACEMENT;
+                    break;
+                case Variant::NoPv:
+                    reduce = !d.is_pv;
+                    break;
+                case Variant::QueenAdj:
+                    reduce = !lmr_experiment::lands_on_or_next_to(
+                        action, lmr_experiment::defender_queen_loc(board));
+                    break;
+                case Variant::EqClose: {
+                    const int queen_loc = lmr_experiment::defender_queen_loc(board);
+                    reduce = !(queen_loc >= 0 &&
+                               lmr_experiment::free_neighbor_count(board, queen_loc) <= 2);
+                    break;
+                }
+                case Variant::MqClose: {
+                    const int queen_loc = lmr_experiment::mover_queen_loc(board);
+                    reduce = !(queen_loc >= 0 &&
+                               lmr_experiment::free_neighbor_count(board, queen_loc) <= 2);
+                    break;
+                }
+                case Variant::NoClimb:
+                    reduce = action.kind != ActionKind::CLIMB;
+                    break;
+                }
+                // Fractional variants: reduce only a fraction of this node's late
+                // moves (every 2nd for Half, 3 of 4 for ThreeQuarter), averaging a
+                // 0.5 / 0.75 ply extra reduction per late move.
+                if (lmr_variant == Variant::Half || lmr_variant == Variant::ThreeQuarter) {
+                    const int mod = lmr_variant == Variant::Half ? 2 : 4;
+                    const int reduced_of_mod = lmr_variant == Variant::Half ? 1 : 3;
+                    reduce = (late_move_counter % mod) < reduced_of_mod;
+                    ++late_move_counter;
+                }
+            }
+            if (reduce) {
+                new_data.depth_to_go -= 2;
+                new_data.search_depth += 1;
+                late_move_reduction_active = true;
+            } else {
+                new_data.depth_to_go -= 1;
+                new_data.search_depth += 1;
+            }
         }
         new_data.is_pv = d.is_pv && first_searched_action;
         // multiply minimax return and switch alpha/beta around because minimax computes score
         // for the current player (and the current player just switched bc of do action)
         i16 new_score = -1 * minimax(board, new_data, shared_data).best_score;
+        if (new_score > d.alpha && late_move_reduction_active) {
+            // The reduced search failed high: re-search this move at full depth.
+            new_data.depth_to_go = d.depth_to_go - 1;
+            new_score = -1 * minimax(board, new_data, shared_data).best_score;
+        }
 
         if (!board.undo()) {
             shared_data.times_up = true;
