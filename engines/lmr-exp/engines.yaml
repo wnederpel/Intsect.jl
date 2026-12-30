@@ -1,47 +1,28 @@
-# LMR condition experiment — all variants vs the simple 1.4-test baseline in ONE call.
+# LMR engines — one binary, one built-in policy.
 #
-# The arenant plays: each intsect entry vs the next, then the LAST intsect entry vs
-# every existing engine. With a single intsect entry (the simple baseline) this yields
-# exactly one faceoff per existing engine, run sequentially:
-#   simple vs loop, simple vs elbow, ..., simple vs combo, simple vs threehalf,
-#   simple vs four
-#   (uncomment the existing_engines lines for the variants you want to test)
+# The runtime variant switch is removed from the code (see git history for the
+# experiment). The single binary below plays the engine's built-in late move
+# reduction: late moves (buffer index > 5) at depth_to_go > 2 plies cost 3
+# plies, EXCEPT moves that land on or next to the defender's queen — the
+# "queenadj" condition that won the experiment (118/223 = 52.9% vs the
+# plain-LMR baseline's 92/223 = 41.3%, draws 13/223, at 0.05 s/move).
 #
-# All intsect-cli-test-lmr-*.exe files are byte-identical copies of one release build;
-# the LMR variant is selected by the "lmr-<variant>" token in the binary's file name
-# (or the INTSECT_LMR_VARIANT env var, which overrides). See README.md in this directory.
+# The arenant plays: each intsect entry vs the next, then the LAST intsect
+# entry vs every existing_engines entry. To pit this engine against an
+# opponent, add it under existing_engines, e.g.:
+#
+#   existing_engines:
+#     - latest        # newest released intsect-cli-<version>.exe in engines/
+#
+# (Old variant binaries, including the simple baseline, are kept in git
+# history: git show <commit>:engines/lmr-exp/intsect-cli-test-lmr-simple.exe)
 #
 # Run from the repo root:
-  # mkdir -p engines/lmr-exp/results
-  # ./intsect-cpp/build/release/intsect-arenant/intsect-arenant.exe \
-  #   --engines-file engines/lmr-exp/engines.yaml \
-  #   --positions-file starting_positions.txt \
-  #   --results-path engines/lmr-exp/results/full-run.txt \
-  #   --time-limit 0.05 --max-positions 100 --jobs 4
+#   mkdir -p engines/lmr-exp/results
+#   ./intsect-cpp/build/release/intsect-arenant/intsect-arenant.exe \
+#     --engines-file engines/lmr-exp/engines.yaml \
+#     --positions-file starting_positions.txt \
+#     --results-path engines/lmr-exp/results/full-run.txt \
+#     --time-limit 0.05 --max-positions 100 --jobs 4
 intsect:
-  - intsect-cli-test-lmr-simple.exe
-existing_engines:
-  # - intsect-cli-test-lmr-loop.exe
-  # - intsect-cli-test-lmr-elbow.exe
-  # - intsect-cli-test-lmr-notch.exe
-  # - intsect-cli-test-lmr-bugplace.exe # close, but not quite better, could use a longer arenant run (first 60 positions give 50/50)
-  # - intsect-cli-test-lmr-allplace.exe
-  # - intsect-cli-test-lmr-nopv.exe
-
-  # - intsect-cli-test-lmr-queenadj.exe # this works well!:
-# intsect-cli-test-lmr-simple:
-#   Wins: 92 / 223 (41.3%)
-
-# intsect-cli-test-lmr-queenadj:
-#   Wins: 118 / 223 (52.9%)
-
-# Draws: 13 / 223 (5.8%)
-
-
-  - intsect-cli-test-lmr-eqclose.exe # very close to queenadj, but that's probably bc they cover the same cases, queenadj works a bit better.
-  # - intsect-cli-test-lmr-mqclose.exe
-  # - intsect-cli-test-lmr-noclimb.exe
-  - intsect-cli-test-lmr-nobeta.exe # not good. 
-  # - intsect-cli-test-lmr-combo.exe
-  # - intsect-cli-test-lmr-threehalf.exe
-  # - intsect-cli-test-lmr-four.exe
+  - intsect-cli-test-lmr-queenadj.exe
