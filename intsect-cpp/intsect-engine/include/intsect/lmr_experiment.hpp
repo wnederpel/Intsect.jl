@@ -30,8 +30,6 @@ enum class Variant : u8 {
     Notch,        // + full depth for moves that fill a notch (>= 2 occupied, one consecutive run)
     BugPlace,     // + full depth for placements of ant / beetle / mosquito
     AllPlace,     // + full depth for any placement
-    Half,         // fractional: reduced moves cost 1.5 plies of depth_to_go (fixed-point)
-    ThreeQuarter, // fractional: reduced moves cost 1.75 plies of depth_to_go
     NoPv,         // no reduction at PV nodes
     QueenAdj,     // + full depth when the move lands on / next to the defender's queen
     EqClose,      // + full depth when the defender's queen is close to surrounded (<= 2 free)
@@ -39,7 +37,6 @@ enum class Variant : u8 {
     NoClimb,      // + full depth for climb actions
     NoBeta,       // skip the fail-high re-search when the reduced score already >= beta
     Combo,        // combination: allplace (any placement) + eqclose (defender's queen <= 2 free)
-    TwoAndAHalf,  // fractional: reduced moves cost 2.5 plies of depth_to_go (1.5 extra)
 };
 
 [[nodiscard]] Variant selected_variant();

@@ -20,6 +20,11 @@ inline constexpr std::size_t MAX_Q_SEARCH_DEPTH = 1;
 // less than one full ply remaining (depth_to_go < DEPTH_PLY) goes to qsearch.
 inline constexpr int DEPTH_PLY = 4;
 
+// LMR reduction cost in quarter-plies: a reduced move costs 2.5 plies of
+// depth_to_go (1 normal + 1.5 extra). twoandahalf proved best in owner
+// testing, so this cost is now global for all variants.
+inline constexpr int LMR_COST = 10;
+
 [[nodiscard]] inline constexpr bool should_store_tt_result(
     int depth_to_go, std::size_t q_search_depth) noexcept {
     return depth_to_go >= DEPTH_PLY || q_search_depth == 0;

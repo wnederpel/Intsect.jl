@@ -364,9 +364,6 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
                 switch (lmr_variant) {
                 case Variant::Simple:
                 case Variant::NoBeta:
-                case Variant::Half:
-                case Variant::ThreeQuarter:
-                case Variant::TwoAndAHalf:
                     break;
                 case Variant::Loop:
                     reduce = !lmr_experiment::creates_loop(
@@ -425,19 +422,9 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
                 }
             }
             if (reduce) {
-                // Reduction cost in quarter-plies: the simple baseline and the
-                // condition variants reduce by a full extra ply (2 plies total);
-                // the fractional variants reduce depth_to_go itself by 1.5 / 1.75
-                // plies, so the fractions accumulate along the search path.
-                int cost = 2 * DEPTH_PLY;
-                if (lmr_variant == lmr_experiment::Variant::Half) {
-                    cost = 6; // 1.5 plies
-                } else if (lmr_variant == lmr_experiment::Variant::ThreeQuarter) {
-                    cost = 7; // 1.75 plies
-                } else if (lmr_variant == lmr_experiment::Variant::TwoAndAHalf) {
-                    cost = 10; // 2.5 plies (1.5 extra)
-                }
-                new_data.depth_to_go -= cost;
+                // Reduced moves cost LMR_COST quarter-plies (2.5 plies) of
+                // depth_to_go; fractions accumulate along the search path.
+                new_data.depth_to_go -= LMR_COST;
                 new_data.search_depth += 1;
                 late_move_reduction_active = true;
             } else {
