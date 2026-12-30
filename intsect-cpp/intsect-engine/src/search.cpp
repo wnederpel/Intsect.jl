@@ -364,6 +364,7 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
                 switch (lmr_variant) {
                 case Variant::Simple:
                 case Variant::NoBeta:
+                case Variant::Three:
                     break;
                 case Variant::Loop:
                     reduce = !lmr_experiment::creates_loop(
@@ -423,8 +424,12 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
             }
             if (reduce) {
                 // Reduced moves cost LMR_COST quarter-plies (2.5 plies) of
-                // depth_to_go; fractions accumulate along the search path.
-                new_data.depth_to_go -= LMR_COST;
+                // depth_to_go; the three variant costs 3 plies (12 units).
+                // Fractions accumulate along the search path; clamp at 0 so a
+                // deep reduction never produces a negative depth.
+                const int cost =
+                    lmr_variant == lmr_experiment::Variant::Three ? 12 : LMR_COST;
+                new_data.depth_to_go = std::max(0, new_data.depth_to_go - cost);
                 new_data.search_depth += 1;
                 late_move_reduction_active = true;
             } else {
