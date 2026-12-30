@@ -202,11 +202,15 @@ std::string principal_variation_from_tt(Board board, TranspositionTable& TT, boo
 }
 
 MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_data) {
+    // TODO: refactor the minimax function to be more readable / maintainable, not sure how yet.
 
     // Qsearch cap grows with search depth: starts at MAX_Q_SEARCH_DEPTH, +1 every 6
     // plies past depth 2 (cap 2 at depth 8, 3 at 14, 4 at 20, ...).
     // NOTE: cast to int before subtracting — search_depth is usize (unsigned), so
     // search_depth - 2 at search_depth < 2 would underflow to a huge value.
+
+    // TODO: experiment with faster increases to the qsearch limit now and test with time limit of
+    // 1s
     if (d.q_search_depth >=
             usize(int(MAX_Q_SEARCH_DEPTH) +
                   (int(d.search_depth) - 2 > 0 ? (int(d.search_depth) - 2) / 6 : 0)) ||
@@ -374,8 +378,8 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
                 case Variant::Elbow: {
                     // Exactly 3 occupied neighbors, all sequential on the ring.
                     const u8 mask = lmr_experiment::occupied_neigh_mask(board, action.to);
-                    reduce = !(std::popcount(mask) == 3 &&
-                               lmr_experiment::has_consecutive_run(mask, 3));
+                    reduce =
+                        !(std::popcount(mask) == 3 && lmr_experiment::has_consecutive_run(mask, 3));
                     break;
                 }
                 case Variant::Notch: {
@@ -416,8 +420,8 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
                     // the defender's queen is placed with <= 2 free neighbors.
                     const bool placement = action.kind == ActionKind::PLACEMENT;
                     const int queen_loc = lmr_experiment::defender_queen_loc(board);
-                    const bool eq_close = queen_loc >= 0 &&
-                                          lmr_experiment::free_neighbor_count(board, queen_loc) <= 2;
+                    const bool eq_close = queen_loc >= 0 && lmr_experiment::free_neighbor_count(
+                                                                board, queen_loc) <= 2;
                     reduce = !placement && !eq_close;
                     break;
                 }
@@ -429,8 +433,8 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
                 // Fractions accumulate along the search path; clamp at 0 so a
                 // deep reduction never produces a negative depth.
                 const int cost = lmr_variant == lmr_experiment::Variant::ThreeHalf ? 14
-                               : lmr_variant == lmr_experiment::Variant::Four   ? 16
-                                                                                 : LMR_COST;
+                                 : lmr_variant == lmr_experiment::Variant::Four    ? 16
+                                                                                   : LMR_COST;
                 new_data.depth_to_go = std::max(0, new_data.depth_to_go - cost);
                 new_data.search_depth += 1;
                 late_move_reduction_active = true;
