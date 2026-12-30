@@ -24,14 +24,14 @@ existing_engines:
   # - intsect-cli-test-lmr-loop.exe
   # - intsect-cli-test-lmr-elbow.exe
   # - intsect-cli-test-lmr-notch.exe
-  # - intsect-cli-test-lmr-bugplace.exe
-  # - intsect-cli-test-lmr-allplace.exe
+  # - intsect-cli-test-lmr-bugplace.exe # close, but not quite better, could use a longer arenant run (first 60 positions give 50/50)
+  - intsect-cli-test-lmr-allplace.exe
   # - intsect-cli-test-lmr-nopv.exe
-  # - intsect-cli-test-lmr-queenadj.exe
-  # - intsect-cli-test-lmr-eqclose.exe
+  - intsect-cli-test-lmr-queenadj.exe
+  - intsect-cli-test-lmr-eqclose.exe
   # - intsect-cli-test-lmr-mqclose.exe
   # - intsect-cli-test-lmr-noclimb.exe
-  # - intsect-cli-test-lmr-nobeta.exe
+  - intsect-cli-test-lmr-nobeta.exe
   # - intsect-cli-test-lmr-combo.exe
   # - intsect-cli-test-lmr-threehalf.exe
   # - intsect-cli-test-lmr-four.exe
