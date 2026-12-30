@@ -38,6 +38,8 @@ enum class Variant : u8 {
     MqClose,      // + full depth when the mover's queen is close to surrounded (<= 2 free)
     NoClimb,      // + full depth for climb actions
     NoBeta,       // skip the fail-high re-search when the reduced score already >= beta
+    Combo,        // combination: allplace (any placement) + eqclose (defender's queen <= 2 free)
+    TwoAndAHalf,  // fractional: reduced moves cost 2.5 plies of depth_to_go (1.5 extra)
 };
 
 [[nodiscard]] Variant selected_variant();

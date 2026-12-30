@@ -62,6 +62,12 @@ namespace {
     if (name == "nobeta") {
         return Variant::NoBeta;
     }
+    if (name == "combo") {
+        return Variant::Combo;
+    }
+    if (name == "twoandahalf") {
+        return Variant::TwoAndAHalf;
+    }
     return Variant::Simple;
 }
 
@@ -137,6 +143,10 @@ namespace {
         return "noclimb";
     case Variant::NoBeta:
         return "nobeta";
+    case Variant::Combo:
+        return "combo";
+    case Variant::TwoAndAHalf:
+        return "twoandahalf";
     }
     return "unknown";
 }

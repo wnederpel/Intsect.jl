@@ -366,6 +366,7 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
                 case Variant::NoBeta:
                 case Variant::Half:
                 case Variant::ThreeQuarter:
+                case Variant::TwoAndAHalf:
                     break;
                 case Variant::Loop:
                     reduce = !lmr_experiment::creates_loop(
@@ -411,6 +412,16 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
                 case Variant::NoClimb:
                     reduce = action.kind != ActionKind::CLIMB;
                     break;
+                case Variant::Combo: {
+                    // allplace + eqclose: full depth for any placement, and when
+                    // the defender's queen is placed with <= 2 free neighbors.
+                    const bool placement = action.kind == ActionKind::PLACEMENT;
+                    const int queen_loc = lmr_experiment::defender_queen_loc(board);
+                    const bool eq_close = queen_loc >= 0 &&
+                                          lmr_experiment::free_neighbor_count(board, queen_loc) <= 2;
+                    reduce = !placement && !eq_close;
+                    break;
+                }
                 }
             }
             if (reduce) {
@@ -423,6 +434,8 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
                     cost = 6; // 1.5 plies
                 } else if (lmr_variant == lmr_experiment::Variant::ThreeQuarter) {
                     cost = 7; // 1.75 plies
+                } else if (lmr_variant == lmr_experiment::Variant::TwoAndAHalf) {
+                    cost = 10; // 2.5 plies (1.5 extra)
                 }
                 new_data.depth_to_go -= cost;
                 new_data.search_depth += 1;
