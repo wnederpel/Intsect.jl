@@ -7,6 +7,10 @@ This document replaces the earlier research proposal with the decisions and impl
 agreed with the owner. Research alternatives and possible future extensions are retained at the end.
 Paths are relative to `intsect-cpp/` unless they begin with `.github/` or `engines/`.
 
+## User note
+
+Currently there are move / pinned stores in the board representation. Any such cache must move out of the board so that we can effectively have multiple instances of the board. This note is not yet incorporated into the document below.
+
 ## TL;DR
 
 - Use **Lazy SMP**: one main search thread plus independent helper searches, separate `Board` and
