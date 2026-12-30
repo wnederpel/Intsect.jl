@@ -3,7 +3,7 @@
 # The arenant plays: each intsect entry vs the next, then the LAST intsect entry vs
 # every existing engine. With a single intsect entry (the simple baseline) this yields
 # exactly one faceoff per existing engine, run sequentially:
-#   simple vs loop, simple vs elbow, ..., simple vs combo
+#   simple vs loop, simple vs elbow, ..., simple vs combo, simple vs three
 #   (uncomment the existing_engines lines for the variants you want to test)
 #
 # All intsect-cli-test-lmr-*.exe files are byte-identical copies of one release build;
@@ -32,3 +32,4 @@ existing_engines:
   # - intsect-cli-test-lmr-noclimb.exe
   # - intsect-cli-test-lmr-nobeta.exe
   # - intsect-cli-test-lmr-combo.exe
+  # - intsect-cli-test-lmr-three.exe
