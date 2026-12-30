@@ -33,6 +33,6 @@ existing_engines:
   # - intsect-cli-test-lmr-mqclose.exe
   # - intsect-cli-test-lmr-noclimb.exe
   # - intsect-cli-test-lmr-nobeta.exe
-  - intsect-cli-test-lmr-combo.exe
-  - intsect-cli-test-lmr-twoandahalf.exe
+  # - intsect-cli-test-lmr-combo.exe
+  # - intsect-cli-test-lmr-twoandahalf.exe
   - intsect-cli-test-lmr-early.exe

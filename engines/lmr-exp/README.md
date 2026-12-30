@@ -12,7 +12,7 @@ Search depths are fixed-point quarter-plies (`DEPTH_PLY = 4` units per ply in
 `search.hpp`), so LMR can reduce by fractional amounts. In the minimax move loop
 (post-`do_action` board state):
 
-- full depth if `action_i <= 5` (prioritized buffer index) or `depth_to_go <= 3`
+- full depth if `action_i <= 5` (prioritized buffer index) or `depth_to_go <= 2` plies
 - otherwise `depth_to_go -= 2` (one extra ply reduction) and re-search at full
   depth when the reduced score beats alpha
 
@@ -36,7 +36,7 @@ Search depths are fixed-point quarter-plies (`DEPTH_PLY = 4` units per ply in
 | `nobeta` | skip the fail-high re-search when the reduced score is already >= beta (the node cuts off anyway; trades bound soundness for speed) |
 | `combo` | combination of `allplace` + `eqclose`: full depth for any placement AND when the defender's queen is placed with <= 2 free neighbors |
 | `twoandahalf` | fractional reduction: a reduced move costs **2.5 plies** of `depth_to_go` (1.5 extra, vs 0.5/0.75 for half/threequarter) |
-| `early` | LMR depth threshold **> 2 plies** instead of > 3 (reductions activate one ply earlier) |
+| `early` | originally: threshold > 2 plies instead of > 3 — now **identical to simple**, since > 2 plies is the global threshold (kept so existing yaml lines keep resolving) |
 
 Ring indices: `all_neighs(loc)` returns neighbors in ring order (E, SE, SW, W, NW, NE);
 consecutive indices (mod 6) are mutually adjacent hexes. Conditions are evaluated on
