@@ -7,14 +7,12 @@
 #include "intsect/board_visualization.hpp"
 #include "intsect/evaluate.hpp"
 #include "intsect/game_string.hpp"
-#include "intsect/lmr_experiment.hpp"
 #include "intsect/move_generation.hpp"
 #include "intsect/transposition_table.hpp"
 #include "intsect/types.hpp"
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <chrono>
 #include <float.h>
 #include <spdlog/spdlog.h>
@@ -49,6 +47,38 @@ inline constexpr Value MATE_SCORE_THRESHOLD = CHECK_MATE - MAX_SEARCH_DEPTH;
         s += int(search_depth);
     }
     return Value(std::clamp(s, int(MIN_SCORE), int(MAX_SCORE)));
+}
+
+// ---- Late move reduction (LMR) ----
+// LMR searches late moves shallower, except moves that land on or next to the
+// defender's queen: queen tactics are exactly where a reduced search misses
+// mates. On the post-move board the defender is the side to move, so her queen
+// is current_color's queen. This condition won the lmr-experiment matches
+// (queenadj: 52.9% vs the plain-LMR baseline's 41.3% over 223 games) and is
+// now the engine's built-in LMR policy.
+
+// The defender's queen location on the post-move board. Negative when she is
+// not placed yet; queen_pos_* tracks her stack's hex even while she is buried.
+[[nodiscard]] int defender_queen_loc(const Board& board) noexcept {
+    return board.current_color == Color::White ? board.queen_pos_white : board.queen_pos_black;
+}
+
+// True when the action's destination is the defender queen's hex itself (e.g. a
+// climb onto her) or a hex adjacent to it.
+[[nodiscard]] bool lands_on_or_next_to_queen(const Board& board, const Action& action) noexcept {
+    const int queen_loc = defender_queen_loc(board);
+    if (queen_loc < 0) {
+        return false;
+    }
+    if (action.to == queen_loc) {
+        return true;
+    }
+    for (const int n : all_neighs(queen_loc)) {
+        if (n == action.to) {
+            return true;
+        }
+    }
+    return false;
 }
 
 struct KillerTable {
@@ -333,7 +363,6 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
     }
 
     bool first_searched_action = true;
-    const lmr_experiment::Variant lmr_variant = lmr_experiment::selected_variant();
     for (usize action_i = 0; action_i < action_count; action_i++) {
         const Action action = buffer[action_i];
 
@@ -359,83 +388,17 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         if (new_data.depth_to_go < DEPTH_PLY) {
             new_data.q_search_depth += 1;
         } else {
-            // LMR experiment: late moves (prioritized buffer index > 5) below the
-            // depth threshold (> 2 plies) are searched shallower, unless the active
-            // variant protects this move (board is the post-move state here).
-            bool reduce = action_i > 5 && new_data.depth_to_go > 2 * DEPTH_PLY;
-            if (reduce) {
-                using lmr_experiment::Variant;
-                switch (lmr_variant) {
-                case Variant::Simple:
-                case Variant::NoBeta:
-                case Variant::ThreeHalf:
-                case Variant::Four:
-                    break;
-                case Variant::Loop:
-                    reduce = !lmr_experiment::creates_loop(
-                        lmr_experiment::occupied_neigh_mask(board, action.to));
-                    break;
-                case Variant::Elbow: {
-                    // Exactly 3 occupied neighbors, all sequential on the ring.
-                    const u8 mask = lmr_experiment::occupied_neigh_mask(board, action.to);
-                    reduce =
-                        !(std::popcount(mask) == 3 && lmr_experiment::has_consecutive_run(mask, 3));
-                    break;
-                }
-                case Variant::Notch: {
-                    const u8 mask = lmr_experiment::occupied_neigh_mask(board, action.to);
-                    reduce = !(std::popcount(mask) >= 2 && !lmr_experiment::creates_loop(mask));
-                    break;
-                }
-                case Variant::BugPlace:
-                    reduce = !lmr_experiment::is_mobility_placement(action);
-                    break;
-                case Variant::AllPlace:
-                    reduce = action.kind != ActionKind::PLACEMENT;
-                    break;
-                case Variant::NoPv:
-                    reduce = !d.is_pv;
-                    break;
-                case Variant::QueenAdj:
-                    reduce = !lmr_experiment::lands_on_or_next_to(
-                        action, lmr_experiment::defender_queen_loc(board));
-                    break;
-                case Variant::EqClose: {
-                    const int queen_loc = lmr_experiment::defender_queen_loc(board);
-                    reduce = !(queen_loc >= 0 &&
-                               lmr_experiment::free_neighbor_count(board, queen_loc) <= 2);
-                    break;
-                }
-                case Variant::MqClose: {
-                    const int queen_loc = lmr_experiment::mover_queen_loc(board);
-                    reduce = !(queen_loc >= 0 &&
-                               lmr_experiment::free_neighbor_count(board, queen_loc) <= 2);
-                    break;
-                }
-                case Variant::NoClimb:
-                    reduce = action.kind != ActionKind::CLIMB;
-                    break;
-                case Variant::Combo: {
-                    // allplace + eqclose: full depth for any placement, and when
-                    // the defender's queen is placed with <= 2 free neighbors.
-                    const bool placement = action.kind == ActionKind::PLACEMENT;
-                    const int queen_loc = lmr_experiment::defender_queen_loc(board);
-                    const bool eq_close = queen_loc >= 0 && lmr_experiment::free_neighbor_count(
-                                                                board, queen_loc) <= 2;
-                    reduce = !placement && !eq_close;
-                    break;
-                }
-                }
-            }
+            // Late moves (prioritized buffer index > 5) below the depth
+            // threshold (> 2 plies) are searched shallower, unless the move
+            // lands on or next to the defender's queen (board is the post-move
+            // state here).
+            const bool reduce = action_i > 5 && new_data.depth_to_go > 2 * DEPTH_PLY &&
+                                !lands_on_or_next_to_queen(board, action);
             if (reduce) {
                 // Reduced moves cost LMR_COST quarter-plies (3 plies) of
-                // depth_to_go; threehalf costs 3.5 and four costs 4 plies.
-                // Fractions accumulate along the search path; clamp at 0 so a
-                // deep reduction never produces a negative depth.
-                const int cost = lmr_variant == lmr_experiment::Variant::ThreeHalf ? 14
-                                 : lmr_variant == lmr_experiment::Variant::Four    ? 16
-                                                                                   : LMR_COST;
-                new_data.depth_to_go = std::max(0, new_data.depth_to_go - cost);
+                // depth_to_go; clamp at 0 so a deep reduction never produces a
+                // negative depth.
+                new_data.depth_to_go = std::max(0, new_data.depth_to_go - LMR_COST);
                 new_data.search_depth += 1;
                 late_move_reduction_active = true;
             } else {
@@ -449,13 +412,8 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         i16 new_score = -1 * minimax(board, new_data, shared_data).best_score;
         if (new_score > d.alpha && late_move_reduction_active) {
             // The reduced search failed high: re-search this move at full depth.
-            // nobeta variant: a reduced score that already beats beta cuts the node
-            // off anyway, so skip the verification re-search there (trades the
-            // soundness of the bound for speed — experiment).
-            if (lmr_variant != lmr_experiment::Variant::NoBeta || new_score < d.beta) {
-                new_data.depth_to_go = d.depth_to_go - DEPTH_PLY;
-                new_score = -1 * minimax(board, new_data, shared_data).best_score;
-            }
+            new_data.depth_to_go = d.depth_to_go - DEPTH_PLY;
+            new_score = -1 * minimax(board, new_data, shared_data).best_score;
         }
 
         if (!board.undo()) {
