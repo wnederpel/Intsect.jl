@@ -40,11 +40,11 @@ void check_stack_invariants(const Board& board, int loc, int expected_pieces) {
     if (top == EMPTY_TILE) {
         CHECK(sizes == 0); // no orphaned underworld under an empty hex
     } else {
-        // The 2-bit height field saturates on deep stacks (do_climb caps at
-        // height 3, undo_climb restores up to 4), so exact equality is not
-        // required; what must hold is the functional contract: ground pieces
-        // read as height 1 and stacked pieces as height >= 2 (move generation
-        // and movestring parsing distinguish MOVE from CLIMB on this).
+        // The 2-bit height field saturates on deep stacks (height caps at 4),
+        // so exact equality is not required; what must hold is the functional
+        // contract: ground pieces read as height 1 and stacked pieces as
+        // height >= 2 (move generation and movestring parsing distinguish
+        // MOVE from CLIMB on this).
         const u8 height = get_tile_height(top);
         if (sizes == 0) {
             CHECK(height == 1);
@@ -58,10 +58,12 @@ void check_stack_invariants(const Board& board, int loc, int expected_pieces) {
 } // namespace
 
 // Diagnostic for owner-reported arenant errors (illegal moves, unparseable
-// references, illegal pass): deep stacks on one hex. Both colors can pile
-// pieces onto the same hex; the underworld must hold them without overflowing
-// (MAX_UNDERWORLD_DEPTH now covers all 28 pieces) and the saturated 2-bit
-// height field must still read as "stacked" for move generation and parsing.
+// references, illegal pass): deep stacks on one hex. Builds the tallest
+// stack the rules allow -- 1 base piece + 4 beetles + 2 mosquitoes = 7
+// pieces (6 in the underworld, exactly MAX_UNDERWORLD_DEPTH) -- and verifies
+// the do_climb bounds check rejects an 8th piece without touching the board.
+// Ladybugs never land on occupied hexes (their step-3 targets are empty) and
+// pillbug throws target empty hexes, so they cannot extend the stack.
 TEST_CASE("Deep stacks keep board state consistent") {
     // Heap-allocated: Board is far too large for the stack.
     auto board_ptr = std::make_unique<Board>();
@@ -74,20 +76,24 @@ TEST_CASE("Deep stacks keep board state consistent") {
         Bug bug;
         u8 num;
     };
-    // Bottom piece plus five climbers: a 6-piece stack, deeper than the old
-    // MAX_UNDERWORLD_DEPTH of 4 that caused the overflow. Colors alternate
-    // with passes so turns stay sane.
+    // The maximum stack: base piece plus every piece that can end a move on
+    // an occupied hex (4 beetles + 2 mosquitoes). Colors alternate with
+    // passes so turns stay sane.
     const Piece pieces[] = {
-        {Color::White, Bug::QUEEN, 0},   // bottom
-        {Color::Black, Bug::BEETLE, 0},  // bB1
+        {Color::White, Bug::QUEEN, 0},    // base
+        {Color::Black, Bug::BEETLE, 0},   // bB1
         {Color::White, Bug::BEETLE, 0},   // wB1
-        {Color::Black, Bug::BEETLE, 1},  // bB2
+        {Color::Black, Bug::BEETLE, 1},   // bB2
+        {Color::White, Bug::BEETLE, 1},   // wB2
+        {Color::Black, Bug::MOSQUITO, 0}, // bM
         {Color::White, Bug::MOSQUITO, 0}, // wM
-        {Color::Black, Bug::LADYBUG, 0},  // bL
     };
+    constexpr int num_pieces = static_cast<int>(sizeof(pieces) / sizeof(pieces[0]));
+    static_assert(num_pieces - 1 == MAX_UNDERWORLD_DEPTH,
+                  "test stack must exactly fill the underworld");
 
     int placed = 0;
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < num_pieces; ++i) {
         const u8 tile = tile_from_info(pieces[i].color, pieces[i].bug, pieces[i].num);
         if (i == 0) {
             REQUIRE(board.do_action(Action::make_placement(stack, tile)));
@@ -104,6 +110,24 @@ TEST_CASE("Deep stacks keep board state consistent") {
             REQUIRE(board.do_action(Action::make_pass()));
         }
         check_stack_invariants(board, stack, placed);
+    }
+
+    // Boundary: one more climb onto the full stack must be rejected by the
+    // do_climb bounds check, leaving the board completely unharmed.
+    {
+        const u8 extra = tile_from_info(Color::Black, Bug::LADYBUG, 0);
+        REQUIRE(board.do_action(Action::make_placement(staging, extra)));
+        ++placed;
+        const u8 top_before = board.get_tile_on_board(stack);
+        const auto sizes_before = board.underworld_sizes;
+        CHECK_FALSE(board.do_action(Action::make_climb(staging, stack)));
+        CHECK(board.get_tile_on_board(stack) == top_before);
+        CHECK(board.underworld_sizes == sizes_before);
+        check_stack_invariants(board, stack, placed);
+        // Retract the staging placement so the rest of the test sees the
+        // plain max stack again.
+        REQUIRE(board.undo());
+        --placed;
     }
 
     // The top piece moves off the deep stack; the release must restore a

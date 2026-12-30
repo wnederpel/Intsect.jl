@@ -11,15 +11,18 @@
 namespace intsect {
 
 inline constexpr int HISTORY_BUFFER_SIZE = 600;
-// Max pieces that can be under a single tile. Any piece can end up buried
-// (climbers bury whatever is on top, and a released piece on top of a stack
-// moves as a climb), so all 28 pieces (14 per color, TOTAL_NUM_BUGS) can
-// theoretically pile onto one hex; the top tile is not in the underworld.
-// The old value 4 ("2B+M+L") assumed only one color's climbers stack, which
-// real games exceed: exceeding it wrote past the underworld row into the next
-// hex's slots (intra-object overflow, invisible to ASan) and corrupted piece
-// locations, surfacing as "Cannot parse" / "Illegal move" arenant errors.
-inline constexpr int MAX_UNDERWORLD_DEPTH = 2 * TOTAL_NUM_BUGS - 1;
+// Max pieces that can be under a single tile. Only beetles and mosquitoes
+// (copying a beetle) can end a move on an occupied hex: ladybug moves end on
+// empty hexes (step-3 targets), pillbug throws target empty hexes and move
+// only ground pieces, and queen/spider/ant/grasshopper moves are ground moves
+// to empty hexes. So the tallest possible stack is 1 base piece + 4 beetles
+// (2 per color) + 2 mosquitoes (1 per color) = 7 pieces, i.e. 6 under the
+// top tile. The old value 4 overflowed: do_climb had no bounds check and the
+// write at depth 5 landed in the next hex's underworld row (intra-object
+// overflow, invisible to ASan), corrupting piece locations and surfacing as
+// "Cannot parse" / "Illegal move" arenant errors. do_climb keeps an explicit
+// bounds check as a hard safety net at this exact bound.
+inline constexpr int MAX_UNDERWORLD_DEPTH = 6;
 inline constexpr usize MOVE_STORE_SIZE = 4096;
 inline constexpr usize PINNED_STORE_SIZE = 4096;
 inline constexpr usize MOVE_STORE_MASK = MOVE_STORE_SIZE - 1;

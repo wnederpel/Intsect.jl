@@ -83,13 +83,21 @@ bool same_game_state(const Board& a, const Board& b) {
 }
 
 // Pick an action with a strong bias toward climbing onto the TALLEST stack, so
-// underworld depths grow fast and past MAX_UNDERWORLD_DEPTH if possible.
+// underworld depths grow fast and up to MAX_UNDERWORLD_DEPTH. Climbs onto an
+// already-full stack are skipped: do_climb's bounds check rejects those (that
+// guard is tested directly in deep_stack_test), and a rejected action would
+// otherwise look like a failure here.
 Action pick_stack_biased_action(const Board& board, const std::vector<Action>& actions) {
+    const auto full = [&board](const Action& a) {
+        return a.kind == ActionKind::CLIMB &&
+               board.underworld_sizes[static_cast<usize>(a.to)] >=
+                   static_cast<u8>(MAX_UNDERWORLD_DEPTH);
+    };
     if ((xorshift() & 3) != 0) { // 75% of the time
         int best_sizes = -1;
         Action best = actions[0];
         for (const Action& a : actions) {
-            if (a.kind != ActionKind::CLIMB) {
+            if (a.kind != ActionKind::CLIMB || full(a)) {
                 continue;
             }
             const int sizes = static_cast<int>(board.underworld_sizes[static_cast<usize>(a.to)]);
@@ -102,7 +110,13 @@ Action pick_stack_biased_action(const Board& board, const std::vector<Action>& a
             return best;
         }
     }
-    return actions[static_cast<usize>(xorshift() % actions.size())];
+    for (usize attempt = 0; attempt < actions.size(); ++attempt) {
+        const Action& a = actions[static_cast<usize>(xorshift() % actions.size())];
+        if (!full(a)) {
+            return a;
+        }
+    }
+    return actions[0];
 }
 
 // Reports which game-state fields differ between two boards (diagnostic).
