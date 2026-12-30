@@ -8,6 +8,8 @@ add_executable(intsect-tests
   unit/board_state_test.cpp
   unit/move_generation_test.cpp
   unit/game_string_roundtrip_test.cpp
+  unit/deep_stack_test.cpp
+  unit/selfplay_invariants_test.cpp
   unit/evaluate_test.cpp
   unit/perft_diff_test.cpp
   unit/arenant_test.cpp)

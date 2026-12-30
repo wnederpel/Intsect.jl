@@ -11,8 +11,15 @@
 namespace intsect {
 
 inline constexpr int HISTORY_BUFFER_SIZE = 600;
-inline constexpr int MAX_UNDERWORLD_DEPTH =
-    4; // max pieces that can be under a single tile (2B+M+L)
+// Max pieces that can be under a single tile. Any piece can end up buried
+// (climbers bury whatever is on top, and a released piece on top of a stack
+// moves as a climb), so all 28 pieces (14 per color, TOTAL_NUM_BUGS) can
+// theoretically pile onto one hex; the top tile is not in the underworld.
+// The old value 4 ("2B+M+L") assumed only one color's climbers stack, which
+// real games exceed: exceeding it wrote past the underworld row into the next
+// hex's slots (intra-object overflow, invisible to ASan) and corrupted piece
+// locations, surfacing as "Cannot parse" / "Illegal move" arenant errors.
+inline constexpr int MAX_UNDERWORLD_DEPTH = 2 * TOTAL_NUM_BUGS - 1;
 inline constexpr usize MOVE_STORE_SIZE = 4096;
 inline constexpr usize PINNED_STORE_SIZE = 4096;
 inline constexpr usize MOVE_STORE_MASK = MOVE_STORE_SIZE - 1;
@@ -83,7 +90,7 @@ inline constexpr u64 piece_hash_value(u8 tile_without_height, int loc,
                                       int underworld_height) noexcept {
     // Julia indexes HASH_VALUES with [tile>>2 + height*36 + loc*36*7].
     const u8 shifted_tile = static_cast<u8>(tile_without_height >> INDEX_SHIFT);
-    const int safe_height = std::clamp(underworld_height, 0, 6);
+    const int safe_height = std::clamp(underworld_height, 0, MAX_UNDERWORLD_DEPTH);
     const u64 seed = static_cast<u64>(shifted_tile) + static_cast<u64>(safe_height) * 36ull +
                      static_cast<u64>(loc) * 36ull * 7ull;
     return split_mix64(seed);
@@ -357,6 +364,12 @@ struct Board {
         const u8 moving_tile = get_tile_on_board(action.from);
         if (moving_tile == EMPTY_TILE)
             return false;
+        // A move is only legal for a ground piece onto an empty hex. Without
+        // this guard a MOVE applied to a stacked piece (or onto an occupied
+        // hex) silently orphans the underworld / overwrites a piece.
+        if (get_tile_on_board(action.to) != EMPTY_TILE ||
+            underworld_sizes[static_cast<usize>(action.from)] != 0)
+            return false;
 
         set_tile_on_board(action.to, moving_tile);
         set_tile_on_board(action.from, EMPTY_TILE);
@@ -370,6 +383,10 @@ struct Board {
 
         const usize idx_from = static_cast<usize>(action.from);
         const usize idx_to = static_cast<usize>(action.to);
+        // Bounds check before any mutation: burying one more piece must fit in
+        // the underworld row, otherwise the write lands in the next hex's slots.
+        if (underworld_sizes[idx_to] >= static_cast<u8>(MAX_UNDERWORLD_DEPTH))
+            return false;
         const u8 burrowed_tile = get_tile_on_board(action.to);
         u8 moving_tile = get_tile_on_board(action.from);
         if (moving_tile == EMPTY_TILE)
@@ -392,7 +409,15 @@ struct Board {
         }
 
         const u8 old_height = get_tile_height(moving_tile);
-        const u8 new_height = static_cast<u8>(std::min<usize>(underworld_sizes[idx_to] + 1, 3u));
+        // Stored height bits after the climb must be min(sizes, 3) -- the same
+        // function undo_climb restores -- so that do/undo round-trips are
+        // byte-exact. The old cap of 3 here stored min(sizes, 2), which drifted
+        // the height bits during search (do/undo cycles) while the zobrist hash
+        // strips height bits, so the drift was invisible to the TT but changed
+        // exact-height consumers like can_slide_high: two engines with
+        // different search histories disagreed on valid moves ("Illegal move"
+        // arenant errors). Cap 4 uses the full 2-bit range (height = stored+1).
+        const u8 new_height = static_cast<u8>(std::min<usize>(underworld_sizes[idx_to] + 1, 4u));
         moving_tile = static_cast<u8>((moving_tile - old_height) + new_height);
 
         set_tile_on_board(action.to, moving_tile);
@@ -449,6 +474,8 @@ struct Board {
             set_tile_on_board(action.to, EMPTY_TILE);
         }
 
+        // Restored stored height bits = min(sizes, 3): the exact inverse of
+        // do_climb's assignment (see there), keeping do/undo byte-exact.
         const u8 old_height = static_cast<u8>(get_tile_height(moving_tile) - 1u);
         const u8 new_height = static_cast<u8>(std::min<usize>(underworld_sizes[idx_from], 3u));
         moving_tile = static_cast<u8>(moving_tile + new_height - old_height);
