@@ -194,6 +194,31 @@ struct Board {
         tile_locs[static_cast<usize>(tile_without_height >> INDEX_SHIFT)] = loc;
     }
 
+    // Locates a piece by tile (height bits are stripped), including pieces buried
+    // in a stack's underworld: a buried piece still denotes its stack's hex, which
+    // is what UHP movestring references need (external engines reference pieces by
+    // name regardless of burial). Returns NOT_PLACED for pieces never placed, and
+    // UNDERGROUND if buried but not found (should not happen). Not hot-path: the
+    // underworld scan is O(board), only used by movestring parsing.
+    [[nodiscard]] int find_piece_loc(u8 tile) const noexcept {
+        const int loc = get_loc(tile);
+        if (loc != UNDERGROUND) {
+            return loc;
+        }
+        const u8 key = static_cast<u8>(tile >> INDEX_SHIFT);
+        for (int l = 0; l < GRID_SIZE; ++l) {
+            const usize idx = static_cast<usize>(l);
+            const usize size = underworld_sizes[idx];
+            for (usize i = 0; i < size; ++i) {
+                const u8 t = underworld[idx][i];
+                if (t != EMPTY_TILE && static_cast<u8>(t >> INDEX_SHIFT) == key) {
+                    return l;
+                }
+            }
+        }
+        return UNDERGROUND;
+    }
+
     [[nodiscard]] u64 full_hash() const noexcept {
         u64 out = hash;
         if (current_color == Color::Black)
