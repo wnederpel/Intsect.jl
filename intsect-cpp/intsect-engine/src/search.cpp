@@ -355,10 +355,13 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         if (new_data.depth_to_go < DEPTH_PLY) {
             new_data.q_search_depth += 1;
         } else {
-            // LMR experiment: late moves (prioritized buffer index > 5) at
-            // depth_to_go > 3 plies are searched shallower, unless the active
-            // variant protects this move (board is the post-move state here).
-            bool reduce = action_i > 5 && new_data.depth_to_go > 3 * DEPTH_PLY;
+            // LMR experiment: late moves (prioritized buffer index > 5) below the
+            // depth threshold are searched shallower, unless the active variant
+            // protects this move (board is the post-move state here). The early
+            // variant lowers the threshold from > 3 plies to > 2 plies.
+            const int depth_threshold =
+                lmr_variant == lmr_experiment::Variant::Early ? 2 * DEPTH_PLY : 3 * DEPTH_PLY;
+            bool reduce = action_i > 5 && new_data.depth_to_go > depth_threshold;
             if (reduce) {
                 using lmr_experiment::Variant;
                 switch (lmr_variant) {
@@ -367,6 +370,7 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
                 case Variant::Half:
                 case Variant::ThreeQuarter:
                 case Variant::TwoAndAHalf:
+                case Variant::Early:
                     break;
                 case Variant::Loop:
                     reduce = !lmr_experiment::creates_loop(
