@@ -163,3 +163,12 @@ positions from the dataset), Julia legacy code (`src/`, `scripts/`, `test/`).
 - The qsearch cap grows with `search_depth` while `action_buffers` is sized using
   `MAX_Q_SEARCH_DEPTH`; audit this pairing before very deep searches.
 - Run `ctest --preset debug` after engine changes (perft diffs are the safety net).
+
+## Cleaning up PRs
+
+When preparing or reviewing a PR, self-review the full diff first:
+
+- Make changes succinct and clear.
+- Remove unused stuff: dead code, unused includes, leftover experiment scaffolding, binaries/docs that no longer apply.
+- Keep comments to the point: what the code does and why, not bug-history stories or match-result logs.
+- Verify the cleaned-up state still builds and passes tests before committing.
