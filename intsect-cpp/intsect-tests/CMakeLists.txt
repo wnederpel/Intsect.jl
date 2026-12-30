@@ -7,6 +7,7 @@ add_executable(intsect-tests
   unit/hex_set_test.cpp
   unit/board_state_test.cpp
   unit/move_generation_test.cpp
+  unit/game_string_roundtrip_test.cpp
   unit/evaluate_test.cpp
   unit/perft_diff_test.cpp
   unit/arenant_test.cpp)

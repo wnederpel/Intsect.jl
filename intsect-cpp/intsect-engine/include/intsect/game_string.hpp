@@ -199,10 +199,12 @@ inline std::optional<Action> action_from_move_string(const Board& board, const s
         const u8 ref_tile = tile_by_name(ref_name);
         if (ref_tile == EMPTY_TILE)
             return std::nullopt;
-        const int ref_loc = board.get_loc(ref_tile);
+        // find_piece_loc resolves buried pieces to their stack's hex: UHP
+        // references name pieces, and a buried piece still denotes its hex.
+        const int ref_loc = board.find_piece_loc(ref_tile);
         if (ref_loc < 0)
             return std::nullopt;
-        const int moving_loc = board.get_loc(piece_tile);
+        const int moving_loc = board.find_piece_loc(piece_tile);
         if (moving_loc == NOT_PLACED)
             return Action::make_placement(ref_loc, piece_tile);
         return Action::make_climb(moving_loc, ref_loc);
@@ -212,12 +214,12 @@ inline std::optional<Action> action_from_move_string(const Board& board, const s
     const u8 ref_tile = tile_by_name(ref_name);
     if (ref_tile == EMPTY_TILE)
         return std::nullopt;
-    const int ref_loc = board.get_loc(ref_tile);
+    const int ref_loc = board.find_piece_loc(ref_tile);
     if (ref_loc < 0)
         return std::nullopt;
 
     const int goal_loc = apply_direction(ref_loc, goal_dir);
-    const int moving_loc = board.get_loc(piece_tile);
+    const int moving_loc = board.find_piece_loc(piece_tile);
 
     if (moving_loc == NOT_PLACED)
         return Action::make_placement(goal_loc, piece_tile);
