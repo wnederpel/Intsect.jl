@@ -37,7 +37,8 @@ enum class Variant : u8 {
     NoClimb,      // + full depth for climb actions
     NoBeta,       // skip the fail-high re-search when the reduced score already >= beta
     Combo,        // combination: allplace (any placement) + eqclose (defender's queen <= 2 free)
-    Three,        // reduced moves cost 3 plies of depth_to_go (1 normal + 2 extra)
+    ThreeHalf,    // reduced moves cost 3.5 plies of depth_to_go (1 normal + 2.5 extra)
+    Four,         // reduced moves cost 4 plies of depth_to_go (1 normal + 3 extra)
 };
 
 [[nodiscard]] Variant selected_variant();

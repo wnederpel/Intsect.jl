@@ -59,8 +59,11 @@ namespace {
     if (name == "combo") {
         return Variant::Combo;
     }
-    if (name == "three") {
-        return Variant::Three;
+    if (name == "threehalf") {
+        return Variant::ThreeHalf;
+    }
+    if (name == "four") {
+        return Variant::Four;
     }
     return Variant::Simple;
 }
@@ -135,8 +138,10 @@ namespace {
         return "nobeta";
     case Variant::Combo:
         return "combo";
-    case Variant::Three:
-        return "three";
+    case Variant::ThreeHalf:
+        return "threehalf";
+    case Variant::Four:
+        return "four";
     }
     return "unknown";
 }
