@@ -68,6 +68,9 @@ namespace {
     if (name == "twoandahalf") {
         return Variant::TwoAndAHalf;
     }
+    if (name == "early") {
+        return Variant::Early;
+    }
     return Variant::Simple;
 }
 
@@ -147,6 +150,8 @@ namespace {
         return "combo";
     case Variant::TwoAndAHalf:
         return "twoandahalf";
+    case Variant::Early:
+        return "early";
     }
     return "unknown";
 }

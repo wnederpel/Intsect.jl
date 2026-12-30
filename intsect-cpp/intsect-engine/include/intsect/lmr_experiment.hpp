@@ -40,6 +40,7 @@ enum class Variant : u8 {
     NoBeta,       // skip the fail-high re-search when the reduced score already >= beta
     Combo,        // combination: allplace (any placement) + eqclose (defender's queen <= 2 free)
     TwoAndAHalf,  // fractional: reduced moves cost 2.5 plies of depth_to_go (1.5 extra)
+    Early,        // LMR depth threshold > 2 plies instead of > 3 (activates one ply earlier)
 };
 
 [[nodiscard]] Variant selected_variant();

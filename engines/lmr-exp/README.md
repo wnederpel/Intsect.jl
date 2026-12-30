@@ -36,6 +36,7 @@ Search depths are fixed-point quarter-plies (`DEPTH_PLY = 4` units per ply in
 | `nobeta` | skip the fail-high re-search when the reduced score is already >= beta (the node cuts off anyway; trades bound soundness for speed) |
 | `combo` | combination of `allplace` + `eqclose`: full depth for any placement AND when the defender's queen is placed with <= 2 free neighbors |
 | `twoandahalf` | fractional reduction: a reduced move costs **2.5 plies** of `depth_to_go` (1.5 extra, vs 0.5/0.75 for half/threequarter) |
+| `early` | LMR depth threshold **> 2 plies** instead of > 3 (reductions activate one ply earlier) |
 
 Ring indices: `all_neighs(loc)` returns neighbors in ring order (E, SE, SW, W, NW, NE);
 consecutive indices (mod 6) are mutually adjacent hexes. Conditions are evaluated on
@@ -71,7 +72,7 @@ the earlier identity result for reference.
 
 ```bash
 cd intsect-cpp && cmake --preset release && cmake --build --preset release --target intsect-cli && cd ..
-for v in simple loop elbow notch bugplace allplace half threequarter nopv queenadj eqclose mqclose noclimb nobeta combo twoandahalf; do
+for v in simple loop elbow notch bugplace allplace half threequarter nopv queenadj eqclose mqclose noclimb nobeta combo twoandahalf early; do
   cp intsect-cpp/build/release/intsect-cli/intsect-cli.exe "engines/lmr-exp/intsect-cli-test-lmr-$v.exe"
 done
 ```
