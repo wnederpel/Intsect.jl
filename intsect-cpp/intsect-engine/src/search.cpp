@@ -51,20 +51,15 @@ inline constexpr Value MATE_SCORE_THRESHOLD = CHECK_MATE - MAX_SEARCH_DEPTH;
 
 // ---- Late move reduction (LMR) ----
 // LMR searches late moves shallower, except moves that land on or next to the
-// defender's queen: queen tactics are exactly where a reduced search misses
-// mates. On the post-move board the defender is the side to move, so her queen
-// is current_color's queen. This condition won the lmr-experiment matches
-// (queenadj: 52.9% vs the plain-LMR baseline's 41.3% over 223 games) and is
-// now the engine's built-in LMR policy.
+// defender's queen. On the post-move board the defender is the side to move.
 
-// The defender's queen location on the post-move board. Negative when she is
-// not placed yet; queen_pos_* tracks her stack's hex even while she is buried.
+// The defender's queen location on the post-move board; negative when not
+// placed yet. queen_pos_* tracks her stack's hex even while she is buried.
 [[nodiscard]] int defender_queen_loc(const Board& board) noexcept {
     return board.current_color == Color::White ? board.queen_pos_white : board.queen_pos_black;
 }
 
-// True when the action's destination is the defender queen's hex itself (e.g. a
-// climb onto her) or a hex adjacent to it.
+// True when the action's destination is the defender queen's hex or adjacent.
 [[nodiscard]] bool lands_on_or_next_to_queen(const Board& board, const Action& action) noexcept {
     const int queen_loc = defender_queen_loc(board);
     if (queen_loc < 0) {
@@ -175,7 +170,8 @@ bool times_up(std::chrono::time_point<std::chrono::steady_clock> deadline) {
     return std::chrono::steady_clock::now() >= deadline;
 }
 
-std::string principal_variation_from_tt(Board board, TranspositionTable& TT, bool final_iteration) {
+std::string principal_variation_from_tt(Board& board, TranspositionTable& TT,
+                                        bool final_iteration) {
     std::array<Action, VALID_BUFFER_SIZE> legal_actions{};
     std::string pv;
 
@@ -388,16 +384,13 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         if (new_data.depth_to_go < DEPTH_PLY) {
             new_data.q_search_depth += 1;
         } else {
-            // Late moves (prioritized buffer index > 5) below the depth
-            // threshold (> 2 plies) are searched shallower, unless the move
-            // lands on or next to the defender's queen (board is the post-move
-            // state here).
+            // Late moves (buffer index > 5) at depth > 2 plies are searched
+            // shallower, unless the move lands on/next to the defender's queen
+            // (board is the post-move state here).
             const bool reduce = action_i > 5 && new_data.depth_to_go > 2 * DEPTH_PLY &&
                                 !lands_on_or_next_to_queen(board, action);
             if (reduce) {
-                // Reduced moves cost LMR_COST quarter-plies (3 plies) of
-                // depth_to_go; clamp at 0 so a deep reduction never produces a
-                // negative depth.
+                // Reduced moves cost LMR_COST (3 plies); clamp at 0.
                 new_data.depth_to_go = std::max(0, new_data.depth_to_go - LMR_COST);
                 new_data.search_depth += 1;
                 late_move_reduction_active = true;

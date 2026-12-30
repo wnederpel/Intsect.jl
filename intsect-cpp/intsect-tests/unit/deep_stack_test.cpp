@@ -4,7 +4,6 @@
 
 #include <doctest/doctest.h>
 
-#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -40,11 +39,9 @@ void check_stack_invariants(const Board& board, int loc, int expected_pieces) {
     if (top == EMPTY_TILE) {
         CHECK(sizes == 0); // no orphaned underworld under an empty hex
     } else {
-        // The 2-bit height field saturates on deep stacks (height caps at 4),
-        // so exact equality is not required; what must hold is the functional
-        // contract: ground pieces read as height 1 and stacked pieces as
-        // height >= 2 (move generation and movestring parsing distinguish
-        // MOVE from CLIMB on this).
+        // The 2-bit height field saturates on deep stacks, so only the
+        // functional contract is checked: ground -> height 1, stacked -> >= 2
+        // (move generation and parsing distinguish MOVE from CLIMB on this).
         const u8 height = get_tile_height(top);
         if (sizes == 0) {
             CHECK(height == 1);
@@ -57,13 +54,9 @@ void check_stack_invariants(const Board& board, int loc, int expected_pieces) {
 
 } // namespace
 
-// Diagnostic for owner-reported arenant errors (illegal moves, unparseable
-// references, illegal pass): deep stacks on one hex. Builds the tallest
-// stack the rules allow -- 1 base piece + 4 beetles + 2 mosquitoes = 7
-// pieces (6 in the underworld, exactly MAX_UNDERWORLD_DEPTH) -- and verifies
-// the do_climb bounds check rejects an 8th piece without touching the board.
-// Ladybugs never land on occupied hexes (their step-3 targets are empty) and
-// pillbug throws target empty hexes, so they cannot extend the stack.
+// Builds the tallest legal stack (1 base + 4 beetles + 2 mosquitoes = 7
+// pieces, exactly filling the underworld) and verifies the do_climb bounds
+// check rejects an 8th piece without touching the board.
 TEST_CASE("Deep stacks keep board state consistent") {
     // Heap-allocated: Board is far too large for the stack.
     auto board_ptr = std::make_unique<Board>();
@@ -103,9 +96,7 @@ TEST_CASE("Deep stacks keep board state consistent") {
             REQUIRE(board.do_action(Action::make_climb(staging, stack)));
         }
         ++placed; // one new piece per iteration (staging + climb is the same piece)
-        // Keep turns alternating: after each white action black passes, etc.
-        // (do_action flips color; placement/climb don't check color, passes just
-        // flip it back when needed.)
+        // Keep turns alternating (do_action flips color; passes flip it back).
         if (board.current_color == pieces[i].color) {
             REQUIRE(board.do_action(Action::make_pass()));
         }

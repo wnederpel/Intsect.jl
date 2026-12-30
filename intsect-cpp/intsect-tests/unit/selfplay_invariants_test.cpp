@@ -6,6 +6,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -13,13 +14,11 @@ using namespace intsect;
 
 namespace {
 
-// Invariants that must hold for every hex after any action:
-// - underworld depth within array bounds (OOB write otherwise)
-// - no orphaned underworld under an empty hex
-// - height bits consistent with stack depth: ground piece -> height 1,
-//   stacked piece -> height >= 2 (move gen and the movestring parser rely on
-//   this to distinguish MOVE from CLIMB)
-// - global piece conservation
+// Invariants that must hold for every hex after any action: underworld depth
+// within bounds, no orphaned underworld under an empty hex, height bits
+// consistent with stack depth (ground -> 1, stacked -> >= 2; move gen and the
+// movestring parser rely on this to distinguish MOVE from CLIMB), and global
+// piece conservation.
 int check_board_invariants(const Board& board, int expected_pieces) {
     int failures = 0;
     int pieces = 0;
@@ -68,8 +67,7 @@ uint64_t xorshift() {
 }
 
 // Game-state comparison excluding derived caches (ispinned and the move/pinned
-// stores are recomputed lazily and legitimately updated by evaluate_board
-// during search, which takes a non-const Board& for that reason).
+// stores), which evaluate_board legitimately updates during search.
 bool same_game_state(const Board& a, const Board& b) {
     return a.tiles == b.tiles && a.tile_locs == b.tile_locs &&
            a.just_moved_loc == b.just_moved_loc && a.current_color == b.current_color &&
@@ -82,11 +80,9 @@ bool same_game_state(const Board& a, const Board& b) {
            a.history == b.history && a.hash_history == b.hash_history;
 }
 
-// Pick an action with a strong bias toward climbing onto the TALLEST stack, so
-// underworld depths grow fast and up to MAX_UNDERWORLD_DEPTH. Climbs onto an
-// already-full stack are skipped: do_climb's bounds check rejects those (that
-// guard is tested directly in deep_stack_test), and a rejected action would
-// otherwise look like a failure here.
+// Pick an action biased toward climbing onto the tallest stack so underworld
+// depths grow fast. Climbs onto a full stack are skipped (do_climb's bounds
+// check rejects those; that guard is tested in deep_stack_test).
 Action pick_stack_biased_action(const Board& board, const std::vector<Action>& actions) {
     const auto full = [&board](const Action& a) {
         return a.kind == ActionKind::CLIMB &&
@@ -155,10 +151,10 @@ int max_underworld_size(const Board& board) {
 
 } // namespace
 
-// Diagnostic for owner-reported arenant errors ("invalidmove Illegal move" /
-// "Cannot parse" during play): stress the exact pipeline the arenant uses --
-// one board generates a movestring, a second identical board parses and applies
-// it -- while stacks are driven deep, and check board invariants throughout.
+// Stress the arenant pipeline: one board generates a movestring, a second
+// identical board parses and applies it, while stacks are driven deep; board
+// invariants are checked throughout, and the search must leave game state
+// untouched.
 TEST_CASE("Self-play games keep board invariants") {
     int total_failures = 0;
     int max_sizes_seen = 0;

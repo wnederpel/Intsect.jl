@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -30,12 +31,13 @@ std::vector<std::string> split_string(const std::string& s, char delim) {
 
 } // namespace
 
-// Owner-reported bug: with wB1 on top of wQ (and nothing else), the movestring
-// "wB1 wQ-" (beetle moves to the hex east of the queen, described relative to
-// the queen) must parse and be legal. The queen is buried under the beetle, so
-// her tile_locs entry is UNDERGROUND — the parser must still resolve her hex.
+// With wB1 on top of wQ, the movestring "wB1 wQ-" (beetle moves east of the
+// buried queen) must parse and be legal: the parser must resolve the buried
+// queen's hex even though her tile_locs entry is UNDERGROUND.
 TEST_CASE("Beetle on queen: movestring referencing the buried queen parses") {
-    Board board;
+    // Heap-allocated: Board is far too large for the stack.
+    auto board_ptr = std::make_unique<Board>();
+    Board& board = *board_ptr;
     const u8 wq = tile_from_info(Color::White, Bug::QUEEN, 0);
     const u8 wb1 = tile_from_info(Color::White, Bug::BEETLE, 0);
 
@@ -68,11 +70,10 @@ TEST_CASE("Beetle on queen: movestring referencing the buried queen parses") {
     CHECK(*reparsed == generated);
 }
 
-// Temporary diagnostic (lmr-experiment branch): replay real dataset games ply by
-// ply. At every ply, round-trip EVERY valid action through movestring generation
-// and parsing (generate -> parse must return the identical action), and check
-// that the dataset's own movestrings parse and apply. Skips silently when the
-// dataset is not found (e.g. CI checkouts without the data dir).
+// Replay dataset games ply by ply: round-trip every valid action through
+// movestring generation/parsing (generate -> parse must return the identical
+// action) and check the dataset's own movestrings parse and apply. Skips when
+// the dataset is not found.
 TEST_CASE("Movestring round-trip fuzz over dataset games") {
     std::ifstream in("../../intsect-data/positions/dataset.csv");
     if (!in.good()) {
@@ -98,7 +99,9 @@ TEST_CASE("Movestring round-trip fuzz over dataset games") {
         }
         ++games_seen;
 
-        Board board(parse_game_type_string(parts[0]));
+        // Heap-allocated: Board is far too large for the stack.
+        auto board_ptr = std::make_unique<Board>(parse_game_type_string(parts[0]));
+        Board& board = *board_ptr;
         bool game_ok = true;
         for (usize i = 3; i < parts.size() && game_ok; ++i) {
             // Round-trip every valid action at this ply.
