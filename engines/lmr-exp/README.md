@@ -13,7 +13,8 @@ Search depths are fixed-point quarter-plies (`DEPTH_PLY = 4` units per ply in
 (post-`do_action` board state):
 
 - full depth if `action_i <= 5` (prioritized buffer index) or `depth_to_go <= 2` plies
-- otherwise `depth_to_go -= 2` (one extra ply reduction) and re-search at full
+- otherwise `depth_to_go -= 2.5 plies` (1 normal + 1.5 extra reduction — the
+  twoandahalf cost, now global after owner testing) and re-search at full
   depth when the reduced score beats alpha
 
 ## Variants (each = baseline + one change)
@@ -26,8 +27,6 @@ Search depths are fixed-point quarter-plies (`DEPTH_PLY = 4` units per ply in
 | `notch` | full depth when the move fills a notch: destination has >=2 occupied neighbors, all in one consecutive run (no loop) |
 | `bugplace` | full depth for placements of ant / beetle / mosquito only |
 | `allplace` | full depth for any placement (test2's placement rule, isolated) |
-| `half` | fractional reduction: a reduced move costs **1.5 plies** of `depth_to_go` (fixed-point quarter-ply depths, so fractions accumulate along the path) |
-| `threequarter` | fractional reduction: a reduced move costs **1.75 plies** of `depth_to_go` |
 | `nopv` | no reduction at PV nodes |
 | `queenadj` | full depth when the move lands on / next to the defender's queen |
 | `eqclose` | full depth when the defender's queen is placed and has <=2 free neighbors (corrected test2 queen condition) |
@@ -35,8 +34,6 @@ Search depths are fixed-point quarter-plies (`DEPTH_PLY = 4` units per ply in
 | `noclimb` | full depth for climb actions |
 | `nobeta` | skip the fail-high re-search when the reduced score is already >= beta (the node cuts off anyway; trades bound soundness for speed) |
 | `combo` | combination of `allplace` + `eqclose`: full depth for any placement AND when the defender's queen is placed with <= 2 free neighbors |
-| `twoandahalf` | fractional reduction: a reduced move costs **2.5 plies** of `depth_to_go` (1.5 extra, vs 0.5/0.75 for half/threequarter) |
-| `early` | originally: threshold > 2 plies instead of > 3 — now **identical to simple**, since > 2 plies is the global threshold (kept so existing yaml lines keep resolving) |
 
 Ring indices: `all_neighs(loc)` returns neighbors in ring order (E, SE, SW, W, NW, NE);
 consecutive indices (mod 6) are mutually adjacent hexes. Conditions are evaluated on
@@ -61,7 +58,7 @@ plays it against every `existing_engines` entry sequentially — one faceoff per
 100 positions x 4 games (reps=2, both colors) = 400 games per faceoff at 0.05 s/move.
 Results are appended to the results file after every faceoff (and every 10 positions),
 so the run can be stopped early and still yield partial results. Expect roughly
-1.5-2 hours for all 14 faceoffs on a 10-core machine with --jobs 4. Run only ONE
+1.5-2 hours for all 13 faceoffs on a 10-core machine with --jobs 4. Run only ONE
 arenant at a time: each engine process holds a 512 MB transposition table.
 
 The owner chose to leave the provided-1.4test identity anchor out of the run
@@ -72,7 +69,7 @@ the earlier identity result for reference.
 
 ```bash
 cd intsect-cpp && cmake --preset release && cmake --build --preset release --target intsect-cli && cd ..
-for v in simple loop elbow notch bugplace allplace half threequarter nopv queenadj eqclose mqclose noclimb nobeta combo twoandahalf early; do
+for v in simple loop elbow notch bugplace allplace nopv queenadj eqclose mqclose noclimb nobeta combo; do
   cp intsect-cpp/build/release/intsect-cli/intsect-cli.exe "engines/lmr-exp/intsect-cli-test-lmr-$v.exe"
 done
 ```

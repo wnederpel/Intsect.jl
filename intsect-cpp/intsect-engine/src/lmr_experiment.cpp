@@ -38,12 +38,6 @@ namespace {
     if (name == "allplace") {
         return Variant::AllPlace;
     }
-    if (name == "half") {
-        return Variant::Half;
-    }
-    if (name == "threequarter") {
-        return Variant::ThreeQuarter;
-    }
     if (name == "nopv") {
         return Variant::NoPv;
     }
@@ -64,9 +58,6 @@ namespace {
     }
     if (name == "combo") {
         return Variant::Combo;
-    }
-    if (name == "twoandahalf") {
-        return Variant::TwoAndAHalf;
     }
     return Variant::Simple;
 }
@@ -127,10 +118,6 @@ namespace {
         return "bugplace";
     case Variant::AllPlace:
         return "allplace";
-    case Variant::Half:
-        return "half";
-    case Variant::ThreeQuarter:
-        return "threequarter";
     case Variant::NoPv:
         return "nopv";
     case Variant::QueenAdj:
@@ -145,8 +132,6 @@ namespace {
         return "nobeta";
     case Variant::Combo:
         return "combo";
-    case Variant::TwoAndAHalf:
-        return "twoandahalf";
     }
     return "unknown";
 }
