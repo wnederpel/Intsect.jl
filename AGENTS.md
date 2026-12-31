@@ -11,7 +11,7 @@ aspiration windows and ply-adjusted mate scores; the Julia code uses `Float32`/`
 
 ## Test guide
 
-When running the unit tests, you normally can skip the perf test (`intsect-cpp/intsect-test/unit/perft_diff_test.cpp`) because they are quite slow, they will be ran in the CI pipeline.
+When running the unit tests, you normally can skip the perf test (`intsect-cpp/intsect-test/unit/perft_diff_test.cpp`) because they are quite slow, they will be ran in the CI pipeline. If you made edits to move generation and you want to run these tests you should use a release build for performance.
 
 ## Running the arenant (engine-vs-engine strength tests)
 
@@ -162,7 +162,6 @@ positions from the dataset), Julia legacy code (`src/`, `scripts/`, `test/`).
   `evaluate_board` takes non-const `Board&` because it updates pin caches.
 - The qsearch cap grows with `search_depth` while `action_buffers` is sized using
   `MAX_Q_SEARCH_DEPTH`; audit this pairing before very deep searches.
-- Run `ctest --preset debug` after engine changes (perft diffs are the safety net).
 
 ## Cleaning up PRs
 
