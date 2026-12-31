@@ -18,3 +18,6 @@ small improvements to eval
 # 1.3
 Implement first version of quiescence search.
 bug fixes
+
+# 1.4
+Add late move reductions
