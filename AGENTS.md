@@ -162,6 +162,9 @@ positions from the dataset), Julia legacy code (`src/`, `scripts/`, `test/`).
   `evaluate_board` takes non-const `Board&` because it updates pin caches.
 - The qsearch cap grows with `search_depth` while `action_buffers` is sized using
   `MAX_Q_SEARCH_DEPTH`; audit this pairing before very deep searches.
+- Use clang format to format the code (see `.clang-format`)
+
+
 
 ## Cleaning up PRs
 
@@ -171,3 +174,4 @@ When preparing or reviewing a PR, self-review the full diff first:
 - Remove unused stuff: dead code, unused includes, leftover experiment scaffolding, binaries/docs that no longer apply.
 - Keep comments to the point: what the code does and why, not bug-history stories or match-result logs.
 - Verify the cleaned-up state still builds and passes tests before committing.
+- Use clang format to format the code (see `.clang-format`)

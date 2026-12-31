@@ -2,13 +2,13 @@
 #include "intsect/game_string.hpp"
 #include "intsect/move_generation.hpp"
 
-#include <doctest/doctest.h>
-
 #include <algorithm>
+#include <doctest/doctest.h>
 #include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
+
 
 using namespace intsect;
 
@@ -86,7 +86,7 @@ TEST_CASE("Movestring round-trip fuzz over dataset games") {
 
     int games_fully_ok = 0;
     int games_seen = 0;
-    for (int g = 0; g < 100 && std::getline(in, line); ++g) {
+    for (int g = 0; g < 500 && std::getline(in, line); ++g) {
         const auto q1 = line.find('"');
         const auto q2 = line.find('"', q1 + 1);
         if (q1 == std::string::npos || q2 == std::string::npos) {
@@ -110,8 +110,7 @@ TEST_CASE("Movestring round-trip fuzz over dataset games") {
                 const std::string s = move_string_from_action(board, a);
                 const auto parsed = action_from_move_string(board, s);
                 if (!parsed.has_value()) {
-                    INFO("game ", g, " ply ", i, ": generated movestring '", s,
-                         "' does not parse");
+                    INFO("game ", g, " ply ", i, ": generated movestring '", s, "' does not parse");
                     CHECK(false);
                     game_ok = false;
                     break;
@@ -148,6 +147,6 @@ TEST_CASE("Movestring round-trip fuzz over dataset games") {
         }
     }
     INFO("games seen: ", games_seen, ", fully ok: ", games_fully_ok);
-    CHECK(games_seen >= 100);
+    CHECK(games_seen >= 500);
     CHECK(games_fully_ok == games_seen);
 }
