@@ -139,7 +139,7 @@ struct MinimaxSharedData {
 };
 
 struct MinimaxData {
-    int depth_to_go; // fixed-point quarter-plies, see DEPTH_PLY in search.hpp
+    int depth_to_go;
     usize search_depth;
     usize q_search_depth;
     // not truly pv, but the first node that was tried from it's parent
@@ -244,7 +244,7 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         return MinimaxOutput{Action(), evaluate_board(board, d.search_depth + d.q_search_depth)};
     }
     i16 score_this_lvl = MIN_SCORE;
-    if (d.depth_to_go < DEPTH_PLY) {
+    if (d.depth_to_go < 1) {
         Value best_value = evaluate_board(board, d.search_depth + d.q_search_depth);
         if (best_value >= d.beta) {
             return MinimaxOutput{Action(), best_value};
@@ -288,12 +288,12 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         }
     }
     // some condition on when to do this:
-    if (!d.is_pv && d.depth_to_go >= 3 * DEPTH_PLY) {
+    if (!d.is_pv && d.depth_to_go >= 3) {
         board.do_action(Action());
         MinimaxData null_data = d;
         null_data.alpha = -1 * d.beta;
         null_data.beta = -1 * (d.beta - 1);
-        null_data.depth_to_go -= 3 * DEPTH_PLY;
+        null_data.depth_to_go -= 3;
         null_data.is_pv = false;
         null_data.search_depth += 1;
         Value value = -1 * minimax(board, null_data, shared_data).best_score;
@@ -320,7 +320,7 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
 
     // TODO: We only need to generate this if the TT and killer moves yield nothing.
     auto& buffer = shared_data.action_buffers[d.search_depth + d.q_search_depth];
-    get_valid_actions_into(board, buffer, /*only_noisy=*/d.depth_to_go < DEPTH_PLY);
+    get_valid_actions_into(board, buffer, /*only_noisy=*/d.depth_to_go < 1);
     const usize action_count = board.action_index;
 
     bool has_legal_TTaction = false;
@@ -362,12 +362,12 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
     for (usize action_i = 0; action_i < action_count; action_i++) {
         const Action action = buffer[action_i];
 
-        // At qsearch leaves (depth_to_go < DEPTH_PLY) the noisy filter can leave the
+        // At qsearch leaves (depth_to_go < 1) the noisy filter can leave the
         // action list empty, in which case move generation appends a PASS. That PASS is
         // not a legal move here — quiet moves exist, the filter just hid them. Searching
         // it would let the side to move skip their move and hand the opponent a free
         // tempo, so skip it and fall back to the stand-pat score.
-        if (d.depth_to_go < DEPTH_PLY && action.kind == ActionKind::PASS) {
+        if (d.depth_to_go < 1 && action.kind == ActionKind::PASS) {
             continue;
         }
 
@@ -381,21 +381,20 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         new_data.alpha = -1 * d.beta;
         new_data.beta = -1 * d.alpha;
         bool late_move_reduction_active = false;
-        if (new_data.depth_to_go < DEPTH_PLY) {
+        if (new_data.depth_to_go < 1) {
             new_data.q_search_depth += 1;
         } else {
             // Late moves (buffer index > 5) at depth > 2 plies are searched
             // shallower, unless the move lands on/next to the defender's queen
             // (board is the post-move state here).
-            const bool reduce = action_i > 5 && new_data.depth_to_go > 2 * DEPTH_PLY &&
+            const bool reduce = action_i > 5 && new_data.depth_to_go > 2 &&
                                 !lands_on_or_next_to_queen(board, action);
             if (reduce) {
-                // Reduced moves cost LMR_COST (3 plies); clamp at 0.
-                new_data.depth_to_go = std::max(0, new_data.depth_to_go - LMR_COST);
+                new_data.depth_to_go = std::max(0, new_data.depth_to_go - 3);
                 new_data.search_depth += 1;
                 late_move_reduction_active = true;
             } else {
-                new_data.depth_to_go -= DEPTH_PLY;
+                new_data.depth_to_go -= 1;
                 new_data.search_depth += 1;
             }
         }
@@ -405,7 +404,7 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
         i16 new_score = -1 * minimax(board, new_data, shared_data).best_score;
         if (new_score > d.alpha && late_move_reduction_active) {
             // The reduced search failed high: re-search this move at full depth.
-            new_data.depth_to_go = d.depth_to_go - DEPTH_PLY;
+            new_data.depth_to_go = d.depth_to_go - 1;
             new_score = -1 * minimax(board, new_data, shared_data).best_score;
         }
 
@@ -453,7 +452,7 @@ MinimaxOutput minimax(Board& board, MinimaxData d, MinimaxSharedData& shared_dat
                 .action = best_action_this_lvl,
                 .key = u16(curr_hash >> (64 - 16)),
                 .score = mate_score_to_tt(score_this_lvl, d.search_depth),
-                .depth = u8(std::min(d.depth_to_go, 255)), // quarter-plies, clamped to u8
+                .depth = u8(std::min(d.depth_to_go, 255)),
                 .generation = shared_data.TT.generation,
                 .bound = bound,
                 .pv = d.is_pv,
@@ -505,7 +504,7 @@ Action iterative_deepening(Board& board, float time_limit_s, TranspositionTable&
         while (true) {
             int actual_depth = root_depth;
 
-            MinimaxData data = MinimaxData{.depth_to_go = actual_depth * DEPTH_PLY,
+            MinimaxData data = MinimaxData{.depth_to_go = actual_depth,
                                            .search_depth = 0u,
                                            .q_search_depth = 0u,
                                            .is_pv = true,
