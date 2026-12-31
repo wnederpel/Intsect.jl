@@ -122,6 +122,7 @@ jobs:
 
       - name: Run arenant (fresh build vs latest released engine)
         timeout-minutes: 360
+        # TODO: Make this an actual good test? Don't run automatically, but trigger manually.
         run: |
           .\intsect-cpp\build\release\intsect-arenant\intsect-arenant.exe `
             --engines-file engines/ci-engines.yaml `
